@@ -1,8 +1,8 @@
 site_name: ZigLlama
 site_description: "Educational LLM Inference in Zig — From Tensors to Transformers"
-site_url: https://docs.cognisoc.com/zigllm/
-repo_url: https://github.com/cognisoc/zigllm
-repo_name: cognisoc/zigllm
+site_url: https://docs.local-llm.net/zigllm/
+repo_url: https://github.com/local-llm-net/zigllm
+repo_name: local-llm-net/zigllm
 edit_uri: edit/main/documentation/docs/
 copyright: "Copyright 2024–2026 ZigLlama Contributors — MIT License"
 
@@ -94,7 +94,7 @@ extra_css:
 extra:
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/dipankar/zigllama
+      link: https://github.com/local-llm-net/zigllm
 
 nav:
   - Home: index.md

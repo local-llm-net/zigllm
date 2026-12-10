@@ -259,7 +259,7 @@ If you use ZigLlama in academic work, please cite:
   title   = {ZigLlama: Educational LLM Inference in Zig},
   author  = {Dipankar Sarkar and Contributors},
   year    = {2024},
-  url     = {https://github.com/dipankar/zigllama},
+  url     = {https://github.com/local-llm-net/zigllm},
   version = {0.1.0}
 }
 ```
@@ -269,5 +269,5 @@ If you use ZigLlama in academic work, please cite:
 ## License
 
 ZigLlama is released under the **MIT License**.  See
-[LICENSE](https://github.com/dipankar/zigllama/blob/main/LICENSE) for the full
+[LICENSE](https://github.com/local-llm-net/zigllm/blob/main/LICENSE) for the full
 text.

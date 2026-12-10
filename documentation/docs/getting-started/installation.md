@@ -89,7 +89,7 @@ zig version
 ## Clone the Repository
 
 ```bash
-git clone https://github.com/dipankar/zigllama.git
+git clone https://github.com/local-llm-net/zigllm.git
 cd zigllama
 ```
 
