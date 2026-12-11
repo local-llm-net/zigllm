@@ -3,14 +3,16 @@
 **Learn how LLMs work by building one in Zig -- from tensors to text generation.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Zig](https://img.shields.io/badge/Zig-0.14+-f7a41d?logo=zig&logoColor=white)](https://ziglang.org)
-[![Tests](https://img.shields.io/badge/tests-285%2B_passing-brightgreen)](#testing)
-[![Models](https://img.shields.io/badge/architectures-18_families-blueviolet)](#model-architectures)
+[![Zig](https://img.shields.io/badge/Zig-0.14-f7a41d?logo=zig&logoColor=white)](https://ziglang.org/download/)
+[![Tests](https://img.shields.io/badge/tests-340%2B-blue)](#testing)
+[![Models](https://img.shields.io/badge/architectures-15-blueviolet)](#model-architectures)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/local-llm-net/zigllm/pulls)
 
 **[Website](https://zigllm.local-llm.net)** · **[Docs](https://docs.local-llm.net/zigllm/)** · **[GitHub](https://github.com/local-llm-net/zigllm)**
 
-zigllm is an educational implementation of transformer architectures in Zig. It implements 18 model families (LLaMA, Mistral, GPT-2, Falcon, Mamba, BERT, and more) across 6 progressive layers, each building on the last. Every component is documented to teach *why* it works, not just *how*.
+[![The zigllm website homepage: "Learn how LLMs work by building one in Zig", with a numerically-stable softmax code listing](docs/images/website-homepage.png)](https://zigllm.local-llm.net)
+
+zigllm is an educational implementation of transformer architectures in Zig. It implements 15 model architectures (LLaMA, Mistral, GPT-2, Falcon, Mamba, BERT, Mixture of Experts, and more) across 6 progressive layers, each building on the last. Every component is documented to teach *why* it works, not just *how*.
 
 It is also a demonstration that Zig is a viable language for ML/AI workloads -- offering manual memory control, comptime generics, and first-class SIMD without a runtime or garbage collector.
 
@@ -18,20 +20,25 @@ It is also a demonstration that Zig is a viable language for ML/AI workloads -- 
 
 - **Learn transformers by building one.** Progressive architecture takes you from raw tensor ops to full text generation. No magic -- every layer is explicit.
 - **Zig for ML/AI.** Comptime, SIMD intrinsics, and deterministic memory management make Zig uniquely suited for high-performance inference. This project proves it.
-- **Read real code, not slides.** 285+ tests serve as executable documentation. Each test demonstrates a concept and validates the math.
+- **Read real code, not slides.** 340+ tests serve as executable documentation. Each test demonstrates a concept and validates the math.
 
 ## Quick Start
 
 ```bash
 git clone https://github.com/local-llm-net/zigllm.git
 cd zigllm
-zig build test
+zig build test-foundation                         # Layer 1 tests
+zig run -O ReleaseFast examples/benchmark_demo.zig  # Naive vs SIMD matmul benchmark
 ```
+
+![Real terminal output with Zig 0.14.1: zig build test-foundation passes 6/6 tests, then benchmark_demo reports 3.8x to 5.2x SIMD speedups for 64x64 to 256x256 matrix multiplication](docs/images/zig-build-test-and-benchmark.png)
 
 ### Prerequisites
 
-- [Zig 0.14+](https://ziglang.org/download/)
+- [Zig 0.14.x](https://ziglang.org/download/) (`build.zig` uses the Zig 0.14 build API; it does not configure on Zig 0.15 or 0.16)
 - A modern CPU (AVX/AVX2 recommended but not required)
+
+> **Build status:** the codebase is partway through a migration to the Zig 0.15 standard library, so the full `zig build test` step does not currently compile (checked with Zig 0.14.1, 0.15.2 and 0.16.0). `zig build test-foundation` and the standalone examples listed under [Examples](#examples) work on Zig 0.14.1. Help finishing the migration is welcome.
 
 ## Architecture
 
@@ -42,7 +49,7 @@ zigllm builds understanding through 6 progressive layers:
  5. Models            LLaMA, GPT-2, Mistral, Falcon, GGUF loading, tokenization
  4. Transformers      Multi-head attention, feed-forward networks, full blocks
  3. Neural Primitives Activations (SwiGLU, GELU), normalization (RMSNorm), RoPE
- 2. Linear Algebra    SIMD matrix ops, K-quantization, IQ-quantization (18+ formats)
+ 2. Linear Algebra    SIMD matrix ops, K-quantization, IQ-quantization (20 formats)
  1. Foundation        Tensors, memory management, memory mapping
 ```
 
@@ -50,21 +57,23 @@ Each layer only depends on the layers below it. Start at the bottom and work up.
 
 ## Model Architectures
 
-18 architecture families implemented, covering ~80% of real-world LLM usage:
+15 model architectures are implemented under [`src/models/`](src/models/):
 
 | Category | Architectures |
 |---|---|
 | **Core LLMs** | LLaMA/LLaMA2, Mistral, GPT-2, Falcon, Qwen, Phi, GPT-J, GPT-NeoX, BLOOM |
 | **Specialized** | Mamba (state-space), BERT (bidirectional), Gemma, StarCoder (code) |
-| **Advanced** | Mixture of Experts (MoE), Multi-modal (vision-language), BLAS integration |
+| **Advanced** | Mixture of Experts (MoE), Multi-modal (vision-language) |
+
+Supporting infrastructure (GGUF format, BLAS integration, CPU threading/NUMA) is covered alongside them in [docs/MODEL_ARCHITECTURES.md](docs/MODEL_ARCHITECTURES.md).
 
 ## Features
 
-**Optimizations** -- KV caching (20x speedup), SIMD acceleration (3-5x), 18+ quantization formats (up to 95% memory reduction), memory-mapped model loading, batch processing.
+**Optimizations** -- KV caching, SIMD-vectorized matrix multiplication (3-5x over naive in `benchmark_demo`), 20 quantization formats (F32/F16, Q4_0/Q4_1/Q8_0, Q4_K/Q5_K/Q6_K, 12 IQ variants), memory mapping, batch processing.
 
 **Sampling** -- Greedy, top-k, top-p, temperature, Mirostat, typical, tail-free, and contrastive decoding. Grammar-constrained generation (JSON, regex, CFG).
 
-**Format support** -- GGUF model loading compatible with the llama.cpp ecosystem. Models from 1B to 70B+ parameters.
+**Format support** -- GGUF reader (header, metadata, tensor info, tensor loading with dequantization) following the llama.cpp file format. End-to-end inference from a loaded GGUF model is not implemented yet.
 
 ## Documentation
 
@@ -72,29 +81,47 @@ Each layer only depends on the layers below it. Start at the bottom and work up.
 |---|---|
 | [Quick tour](docs/README.md) | The big picture |
 | [Layer 1: Foundations](docs/01-foundations/) | Tensors and memory |
-| [Layer 2: Linear Algebra](docs/02-linear-algebra/) | SIMD and quantization |
+| [Layer 2: Linear Algebra](docs/02-linear-algebra/PERFORMANCE_ANALYSIS.md) | SIMD and quantization |
 | [Layer 3: Neural Primitives](docs/03-neural-primitives/) | Activations and normalization |
 | [Layer 4: Transformers](docs/04-transformers/) | Attention and FFN |
 | [Layer 5: Models](docs/05-models/) | LLaMA architecture and GGUF |
 | [Layer 6: Inference](docs/06-inference/) | Generation and optimization |
+| [Model architectures](docs/MODEL_ARCHITECTURES.md) | Every implemented architecture in detail |
 
 ## Testing
 
+The repository contains 340+ test cases: about 100 inline in `src/` and about 250 more in [`tests/`](tests/).
+
 ```bash
-zig build test                    # All 285+ tests
-zig build test-foundation         # Foundation layer only
+zig build test                    # Library tests reachable from src/main.zig
+zig build test-foundation         # Foundation layer only (6 tests, passes on Zig 0.14.1)
 zig build test-linear-algebra     # Linear algebra layer only
 ```
 
+See the build status note under [Prerequisites](#prerequisites): `zig build test` and `zig build test-linear-algebra` do not compile yet, and the files in `tests/` are not wired into `build.zig`.
+
 ## Examples
+
+Standalone examples run directly with `zig run` (verified with Zig 0.14.1):
 
 | Example | Description |
 |---|---|
-| `examples/simple_demo.zig` | End-to-end overview |
-| `examples/educational_demo.zig` | Layer-by-layer walkthrough |
-| `examples/benchmark_demo.zig` | Performance analysis |
-| `examples/gguf_demo.zig` | Loading pre-trained models |
-| `examples/model_architectures_demo.zig` | Comparing 18 architectures |
+| [`examples/simple_demo.zig`](examples/simple_demo.zig) | Narrated tour of the six layers |
+| [`examples/benchmark_demo.zig`](examples/benchmark_demo.zig) | Timed naive vs SIMD matmul, quantization memory math |
+| [`examples/parity_demo.zig`](examples/parity_demo.zig) | Quantization formats and architectures vs llama.cpp |
+| [`examples/multi_modal_concepts_demo.zig`](examples/multi_modal_concepts_demo.zig) | Vision-language concepts |
+
+```bash
+zig run examples/simple_demo.zig
+```
+
+These examples import the library from `../src/` and are not yet runnable with a plain `zig run`:
+
+| Example | Description |
+|---|---|
+| [`examples/educational_demo.zig`](examples/educational_demo.zig) | Layer-by-layer walkthrough |
+| [`examples/gguf_demo.zig`](examples/gguf_demo.zig) | GGUF format structure and tensor loading |
+| [`examples/model_architectures_demo.zig`](examples/model_architectures_demo.zig) | Comparing the implemented architectures |
 
 ## Contributing
 
@@ -105,7 +132,7 @@ Contributions that improve educational value are especially welcome:
 - New model architecture implementations
 - Visualization tools for attention patterns and tensor operations
 
-Please keep code readable -- educational clarity takes priority over micro-optimizations.
+Please keep code readable -- educational clarity takes priority over micro-optimizations. See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## License
 
@@ -114,14 +141,14 @@ Please keep code readable -- educational clarity takes priority over micro-optim
 ## Acknowledgments
 
 - [Meta AI](https://ai.meta.com/) -- LLaMA architecture
-- [Georgi Gerganov / llama.cpp](https://github.com/ggerganov/llama.cpp) -- production reference
+- [Georgi Gerganov / llama.cpp](https://github.com/ggml-org/llama.cpp) -- production reference
 - [Zig](https://ziglang.org/) -- the language
 
 ---
 
 ## Part of the local-llm.net stack
 
-**[local-llm.net](https://www.local-llm.net)** builds open-source LLM inference for every language and every device — *LLM inference, everywhere.* This project is one of six:
+**[local-llm.net](https://www.local-llm.net)** builds open-source LLM inference for every language and every device — *LLM inference, everywhere.* This project is one of nine:
 
 | Project | Language | What it does |
 |---|---|---|
