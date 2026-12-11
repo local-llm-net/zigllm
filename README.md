@@ -31,7 +31,9 @@ zig build test-foundation                         # Layer 1 tests
 zig run -O ReleaseFast examples/benchmark_demo.zig  # Naive vs SIMD matmul benchmark
 ```
 
-![Real terminal output with Zig 0.14.1: zig build test-foundation passes 6/6 tests, then benchmark_demo reports 3.8x to 5.2x SIMD speedups for 64x64 to 256x256 matrix multiplication](docs/images/zig-build-test-and-benchmark.png)
+![Real terminal output with Zig 0.14.1: zig build test-foundation passes 6/6 tests, then benchmark_demo reports 4.1x to 4.2x SIMD speedups over naive matrix multiplication for 64x64, 128x128 and 256x256](docs/images/zig-build-test-and-benchmark.png)
+
+<sub>Real output from Zig 0.14.1 on x86_64; the benchmark output is trimmed after the matmul section (the analytical quantization table follows). Timings vary by machine and load.</sub>
 
 ### Prerequisites
 
