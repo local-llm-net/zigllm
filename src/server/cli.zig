@@ -139,7 +139,7 @@ fn printHelp() void {
         \\    POST /v1/chat/completions   Chat completions (OpenAI compatible)
         \\    POST /v1/completions        Text completions (OpenAI compatible)
         \\
-        \\For more information, visit: https://github.com/username/zigllama
+        \\For more information, visit: https://zigllm.local-llm.net
         \\
     ;
     std.debug.print(help_text, .{});
