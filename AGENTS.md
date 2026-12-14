@@ -47,7 +47,7 @@ The source follows the learning path, one directory per layer:
 ## What not to touch
 
 - Don't mix the Zig 0.14 to 0.15 migration into unrelated changes; it is tracked in #1.
-- Don't change `README.md` screenshots or the website links.
+- Don't change the README screenshots. The website and docs links are tracked in #2, which needs a maintainer decision.
 
 ## Picking work
 
