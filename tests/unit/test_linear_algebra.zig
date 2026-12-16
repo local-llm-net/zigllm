@@ -28,10 +28,10 @@ test "SIMD matrix multiplication correctness" {
 
     // Test dimensions chosen to exercise both SIMD and scalar fallback paths
     const test_cases = [_]struct { m: usize, n: usize, k: usize }{
-        .{ .m = 4, .n = 4, .k = 4 },     // Small, fits in SIMD registers
-        .{ .m = 8, .n = 8, .k = 8 },     // Medium, multiple SIMD operations
-        .{ .m = 17, .n = 13, .k = 19 },  // Odd dimensions, tests scalar fallback
-        .{ .m = 64, .n = 64, .k = 64 },  // Large, tests cache blocking
+        .{ .m = 4, .n = 4, .k = 4 }, // Small, fits in SIMD registers
+        .{ .m = 8, .n = 8, .k = 8 }, // Medium, multiple SIMD operations
+        .{ .m = 17, .n = 13, .k = 19 }, // Odd dimensions, tests scalar fallback
+        .{ .m = 64, .n = 64, .k = 64 }, // Large, tests cache blocking
     };
 
     for (test_cases) |case| {
@@ -151,12 +151,7 @@ test "Q4_0 quantization correctness" {
     defer tensor.deinit();
 
     // Fill with values that test quantization ranges
-    const test_values = [_]f32{
-        -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5,
-        2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5,
-        -3.0, -2.5, -0.25, 0.25, 0.75, 1.25, 1.75, 2.25,
-        -4.0, -3.5, -1.75, -1.25, -0.75, 0.125, 3.25, 4.75
-    };
+    const test_values = [_]f32{ -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, -3.0, -2.5, -0.25, 0.25, 0.75, 1.25, 1.75, 2.25, -4.0, -3.5, -1.75, -1.25, -0.75, 0.125, 3.25, 4.75 };
 
     for (0..4) |i| {
         for (0..8) |j| {
@@ -230,8 +225,8 @@ test "Q8_0 quantization precision" {
         for (0..8) |j| {
             const original = try tensor.get(&[_]usize{ i, j });
             const recovered = try dequantized.get(&[_]usize{ i, j });
-            const error = @abs(original - recovered);
-            try testing.expect(error <= max_error);
+            const abs_err = @abs(original - recovered);
+            try testing.expect(abs_err <= max_error);
         }
     }
 }
@@ -244,12 +239,7 @@ test "INT8 quantization compatibility" {
     var tensor = try Tensor(f32).init(test_allocator, &[_]usize{ 4, 4 });
     defer tensor.deinit();
 
-    const extreme_values = [_]f32{
-        -10.0, -5.0, -1.0, -0.1,
-        0.0, 0.1, 1.0, 5.0,
-        10.0, 15.0, -15.0, -20.0,
-        25.0, -25.0, 100.0, -100.0
-    };
+    const extreme_values = [_]f32{ -10.0, -5.0, -1.0, -0.1, 0.0, 0.1, 1.0, 5.0, 10.0, 15.0, -15.0, -20.0, 25.0, -25.0, 100.0, -100.0 };
 
     for (0..4) |i| {
         for (0..4) |j| {
@@ -314,10 +304,7 @@ test "SIMD performance characteristics" {
 
         // SIMD should be faster (though not guaranteed in all cases due to overhead)
         // This is more of a performance characteristic observation than a strict test
-        std.debug.print("Size {}: SIMD={}ns, Ref={}ns, Ratio={:.2f}\n", .{
-            size, simd_time, ref_time,
-            @as(f64, @floatFromInt(ref_time)) / @as(f64, @floatFromInt(simd_time))
-        });
+        std.debug.print("Size {}: SIMD={}ns, Ref={}ns, Ratio={:.2f}\n", .{ size, simd_time, ref_time, @as(f64, @floatFromInt(ref_time)) / @as(f64, @floatFromInt(simd_time)) });
 
         // Verify results are equivalent
         const tolerance = 1e-5;
@@ -372,10 +359,10 @@ test "quantization round-trip fidelity" {
             for (0..16) |j| {
                 const original = try weights.get(&[_]usize{ i, j });
                 const reconstructed = try recovered.get(&[_]usize{ i, j });
-                const error = @abs(original - reconstructed);
-                const squared_error = error * error;
+                const abs_err = @abs(original - reconstructed);
+                const squared_error = abs_err * abs_err;
 
-                max_abs_error = @max(max_abs_error, error);
+                max_abs_error = @max(max_abs_error, abs_err);
                 total_squared_error += squared_error;
             }
         }
@@ -387,8 +374,6 @@ test "quantization round-trip fidelity" {
         try testing.expect(max_abs_error <= max_error);
         try testing.expect(rmse <= max_error * 0.5); // RMSE should be much lower than max error
 
-        std.debug.print("Quantization {}: Max Error={:.4f}, RMSE={:.4f}\n", .{
-            quant_type, max_abs_error, rmse
-        });
+        std.debug.print("Quantization {}: Max Error={:.4f}, RMSE={:.4f}\n", .{ quant_type, max_abs_error, rmse });
     }
 }
