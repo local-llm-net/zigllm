@@ -273,7 +273,7 @@ pub const StreamingGenerator = struct {
             .tokenizer = tokenizer,
             .config = config,
             .allocator = allocator,
-            .buffer = TokenBuffer.init(allocator),
+            .buffer = try TokenBuffer.init(allocator),
             .generation_thread = null,
             .status = StreamStatus.init(),
             .is_streaming = false,
@@ -302,16 +302,13 @@ pub const StreamingGenerator = struct {
         self.status = StreamStatus.init();
 
         // Start generation in separate thread
-        const GenerationContext = struct {
-            streaming_gen: *StreamingGenerator,
-            prompt: []const u8,
-        };
-
         const context = try self.allocator.create(GenerationContext);
         context.* = GenerationContext{
             .streaming_gen = self,
             .prompt = prompt,
         };
+
+        errdefer self.allocator.destroy(context);
 
         self.generation_thread = try Thread.spawn(.{}, generateInBackground, .{context});
     }
@@ -351,7 +348,7 @@ pub const StreamingGenerator = struct {
                         const last_char = text[text.len - 1];
                         if (last_char == '.' or last_char == '!' or last_char == '?') {
                             // Natural break point for better UX
-                            std.time.sleep(10_000_000); // 10ms pause
+                            std.Thread.sleep(10_000_000); // 10ms pause
                         }
                     }
                 }
@@ -396,16 +393,20 @@ pub const StreamingGenerator = struct {
         return self.status;
     }
 
+    /// State handed to the background generation thread (owned by the thread).
+    const GenerationContext = struct {
+        streaming_gen: *StreamingGenerator,
+        prompt: []const u8,
+    };
+
     /// Background generation function
-    fn generateInBackground(context: *anyopaque) void {
-        const ctx = @as(*@TypeOf(@as(*StreamingGenerator, @ptrCast(@alignCast(context)))).*, @ptrCast(@alignCast(context)));
+    fn generateInBackground(ctx: *GenerationContext) void {
         const streaming_gen = ctx.streaming_gen;
         defer streaming_gen.allocator.destroy(ctx);
 
         // Generate tokens one by one using the base generator
-        streaming_gen.generateStreamingTokens(ctx.prompt) catch |err| {
+        streaming_gen.generateStreamingTokens(ctx.prompt) catch {
             // Handle error - in a full implementation, this would use error callback
-            _ = err;
             streaming_gen.status.finish(.Error);
         };
 
@@ -438,7 +439,7 @@ pub const StreamingGenerator = struct {
             self.status.update(1);
 
             // Simulate realistic timing
-            std.time.sleep(50_000_000); // 50ms between tokens
+            std.Thread.sleep(50_000_000); // 50ms between tokens
         }
 
         self.status.finish(result.stop_reason);

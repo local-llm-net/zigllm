@@ -517,9 +517,8 @@ pub const BenchmarkRunner = struct {
             for (test_prompts) |prompt| {
                 try self.profiler.startMeasurement("generation");
 
-                const result = generator.generate(prompt) catch |err| {
+                const result = generator.generate(prompt) catch {
                     try self.profiler.endMeasurement("generation");
-                    _ = err;
                     continue;
                 };
 

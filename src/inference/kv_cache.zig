@@ -11,6 +11,10 @@
 const std = @import("std");
 const Tensor = @import("../foundation/tensor.zig").Tensor;
 
+/// Keys and values copied out of a cache, as returned by the `get` functions.
+/// The caller owns both tensors.
+pub const KVSlice = struct { keys: Tensor(f32), values: Tensor(f32) };
+
 // KV Cache Entry for a single sequence
 pub const KVCacheEntry = struct {
     keys: Tensor(f32), // [seq_len, n_heads, head_dim]
@@ -56,7 +60,7 @@ pub const KVCacheEntry = struct {
         self.sequence_length += new_tokens;
     }
 
-    pub fn get(self: *const KVCacheEntry, start_pos: usize, length: usize) !struct { keys: Tensor(f32), values: Tensor(f32) } {
+    pub fn get(self: *const KVCacheEntry, start_pos: usize, length: usize) !KVSlice {
         if (start_pos + length > self.sequence_length) {
             return error.InvalidCacheAccess;
         }
@@ -156,7 +160,7 @@ pub const MultiSequenceKVCache = struct {
         try cache_entries[layer_id].append(keys, values);
     }
 
-    pub fn getFromSequence(self: *MultiSequenceKVCache, sequence_id: u64, layer_id: usize, start_pos: usize, length: usize) !?struct { keys: Tensor(f32), values: Tensor(f32) } {
+    pub fn getFromSequence(self: *MultiSequenceKVCache, sequence_id: u64, layer_id: usize, start_pos: usize, length: usize) !?KVSlice {
         if (layer_id >= self.n_layers) return error.InvalidLayerIndex;
         const cache_entries = self.sequences.get(sequence_id) orelse return null;
         return try cache_entries[layer_id].get(start_pos, length);
@@ -292,7 +296,7 @@ pub const SlidingWindowKVCache = struct {
         current_entry.sequence_length = keep_length;
     }
 
-    pub fn getWithWindow(self: *SlidingWindowKVCache, sequence_id: u64, layer_id: usize, _: usize) !?struct { keys: Tensor(f32), values: Tensor(f32) } {
+    pub fn getWithWindow(self: *SlidingWindowKVCache, sequence_id: u64, layer_id: usize, _: usize) !?KVSlice {
         const current_length = self.cache.getSequenceLength(sequence_id);
         if (current_length == 0) {
             return null;

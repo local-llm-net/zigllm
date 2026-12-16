@@ -326,14 +326,14 @@ pub fn createAlignedTensor(comptime T: type, allocator: Allocator, shape: []cons
 /// - Analysis of both throughput and memory bandwidth utilization
 pub fn benchmarkMatrixOperations(allocator: Allocator) !void {
     const print = std.debug.print;
-    print("Linear Algebra Layer Performance Analysis\n");
-    print("========================================\n\n");
+    print("Linear Algebra Layer Performance Analysis\n", .{});
+    print("========================================\n\n", .{});
 
     const sizes = [_]usize{ 128, 256, 512, 1024 };
 
     for (sizes) |size| {
         print("Matrix Size: {d}x{d}\n", .{ size, size });
-        print("-------------------\n");
+        print("-------------------\n", .{});
 
         // Create test matrices
         var a = try Tensor(f32).init(allocator, &[_]usize{ size, size });
@@ -369,7 +369,7 @@ pub fn benchmarkMatrixOperations(allocator: Allocator) !void {
         print("  Naive:     {d:6.1} μs, {d:5.1} GFLOPS\n", .{ @as(f64, @floatFromInt(naive_time)), naive_gflops });
         print("  SIMD:      {d:6.1} μs, {d:5.1} GFLOPS\n", .{ @as(f64, @floatFromInt(simd_time)), simd_gflops });
         print("  Speedup:   {d:5.1}x\n", .{speedup});
-        print("\n");
+        print("\n", .{});
     }
 }
 
