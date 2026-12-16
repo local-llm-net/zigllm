@@ -1,5 +1,6 @@
 const std = @import("std");
-const model_converter = @import("model_converter.zig");
+// Built as an executable that imports the library module (see build.zig).
+const model_converter = @import("zigllm").tools.model_converter;
 const ModelFormat = model_converter.ModelFormat;
 const ConversionConfig = model_converter.ConversionConfig;
 const ModelConverter = model_converter.ModelConverter;
@@ -41,9 +42,9 @@ pub fn main() !void {
 }
 
 /// Handle convert subcommand
-fn handleConvertCommand(args: [][]const u8, allocator: std.mem.Allocator) !void {
+fn handleConvertCommand(args: []const [:0]u8, allocator: std.mem.Allocator) !void {
     if (args.len < 2) {
-        std.log.err("Convert requires source and target paths");
+        std.log.err("Convert requires source and target paths", .{});
         try printConvertUsage();
         return;
     }
@@ -107,7 +108,7 @@ fn handleConvertCommand(args: [][]const u8, allocator: std.mem.Allocator) !void 
     }
 
     if (source_path == null or target_path == null) {
-        std.log.err("Source and target paths are required");
+        std.log.err("Source and target paths are required", .{});
         try printConvertUsage();
         return;
     }
@@ -133,10 +134,10 @@ fn handleConvertCommand(args: [][]const u8, allocator: std.mem.Allocator) !void 
     }
 
     // Show conversion info
-    std.log.info("🚀 ZigLlama Model Converter");
-    std.log.info("===========================");
-    std.log.info("📁 Source: {s} ({})", .{ source_path.?, config.source_format });
-    std.log.info("🎯 Target: {s} ({})", .{ target_path.?, config.target_format });
+    std.log.info("🚀 ZigLlama Model Converter", .{});
+    std.log.info("===========================", .{});
+    std.log.info("📁 Source: {s} ({s})", .{ source_path.?, config.source_format.toString() });
+    std.log.info("🎯 Target: {s} ({s})", .{ target_path.?, config.target_format.toString() });
 
     if (config.quantization_type) |quant| {
         std.log.info("🗜️  Quantization: {s}", .{quant.toString()});
@@ -154,9 +155,9 @@ fn handleConvertCommand(args: [][]const u8, allocator: std.mem.Allocator) !void 
         config.target_format,
     );
 
-    std.log.info("📊 File size: {d:.1f} MB", .{@as(f64, @floatFromInt(file_stat.size)) / (1024.0 * 1024.0)});
+    std.log.info("📊 File size: {d:.1} MB", .{@as(f64, @floatFromInt(file_stat.size)) / (1024.0 * 1024.0)});
     std.log.info("⏱️  Estimated time: {d}s", .{estimated_time});
-    std.log.info("");
+    std.log.info("", .{});
 
     // Perform conversion
     var converter = ModelConverter.init(allocator, config);
@@ -175,31 +176,31 @@ fn handleConvertCommand(args: [][]const u8, allocator: std.mem.Allocator) !void 
     // Show results
     const target_stat = std.fs.cwd().statFile(target_path.?) catch |err| {
         std.log.warn("Failed to stat output file: {}", .{err});
-        std.log.info("✅ Conversion completed in {d:.1f}s", .{actual_time});
+        std.log.info("✅ Conversion completed in {d:.1}s", .{actual_time});
         return;
     };
 
     const compression_ratio = ConversionUtils.calculateCompressionRatio(file_stat.size, target_stat.size);
 
-    std.log.info("");
-    std.log.info("🎉 Conversion Results");
-    std.log.info("====================");
-    std.log.info("✅ Status: Success");
-    std.log.info("⏱️  Time: {d:.1f}s (estimated: {d}s)", .{ actual_time, estimated_time });
-    std.log.info("📁 Input size: {d:.1f} MB", .{@as(f64, @floatFromInt(file_stat.size)) / (1024.0 * 1024.0)});
-    std.log.info("📄 Output size: {d:.1f} MB", .{@as(f64, @floatFromInt(target_stat.size)) / (1024.0 * 1024.0)});
-    std.log.info("📈 Compression ratio: {d:.1f}x", .{compression_ratio});
+    std.log.info("", .{});
+    std.log.info("🎉 Conversion Results", .{});
+    std.log.info("====================", .{});
+    std.log.info("✅ Status: Success", .{});
+    std.log.info("⏱️  Time: {d:.1}s (estimated: {d}s)", .{ actual_time, estimated_time });
+    std.log.info("📁 Input size: {d:.1} MB", .{@as(f64, @floatFromInt(file_stat.size)) / (1024.0 * 1024.0)});
+    std.log.info("📄 Output size: {d:.1} MB", .{@as(f64, @floatFromInt(target_stat.size)) / (1024.0 * 1024.0)});
+    std.log.info("📈 Compression ratio: {d:.1}x", .{compression_ratio});
 
     if (compression_ratio > 1.0) {
         const saved_mb = (@as(f64, @floatFromInt(file_stat.size)) - @as(f64, @floatFromInt(target_stat.size))) / (1024.0 * 1024.0);
-        std.log.info("💾 Space saved: {d:.1f} MB", .{saved_mb});
+        std.log.info("💾 Space saved: {d:.1} MB", .{saved_mb});
     }
 }
 
 /// Handle info subcommand
-fn handleInfoCommand(args: [][]const u8, allocator: std.mem.Allocator) !void {
+fn handleInfoCommand(args: []const [:0]u8, allocator: std.mem.Allocator) !void {
     if (args.len == 0) {
-        std.log.err("Info requires a model file path");
+        std.log.err("Info requires a model file path", .{});
         return;
     }
 
@@ -214,27 +215,28 @@ fn handleInfoCommand(args: [][]const u8, allocator: std.mem.Allocator) !void {
     // Detect format
     const detected_format = ModelFormat.fromExtension(file_path);
 
-    std.log.info("🔍 ZigLlama Model Info");
-    std.log.info("======================");
+    std.log.info("🔍 ZigLlama Model Info", .{});
+    std.log.info("======================", .{});
     std.log.info("📁 File: {s}", .{file_path});
-    std.log.info("📊 Size: {d:.1f} MB ({d} bytes)", .{
+    std.log.info("📊 Size: {d:.1} MB ({d} bytes)", .{
         @as(f64, @floatFromInt(file_stat.size)) / (1024.0 * 1024.0),
         file_stat.size,
     });
 
     if (detected_format) |format| {
-        std.log.info("🏷️  Format: {} ({s})", .{ format, format.toString() });
+        std.log.info("🏷️  Format: {s} ({s})", .{ @tagName(format), format.toString() });
     } else {
-        std.log.info("🏷️  Format: Unknown (unsupported extension)");
+        std.log.info("🏷️  Format: Unknown (unsupported extension)", .{});
     }
 
     const modified_time = file_stat.mtime;
     const datetime = std.time.epoch.EpochSeconds{ .secs = @intCast(@divFloor(modified_time, std.time.ns_per_s)) };
     const day_seconds = datetime.getDaySeconds();
-    const year_day = datetime.getYearDay();
+    const year_day = datetime.getEpochDay().calculateYearDay();
+    const month_day = year_day.calculateMonthDay();
 
-    std.log.info("🕒 Modified: {d}-{d:0>2d}-{d:0>2d} {d:0>2d}:{d:0>2d}:{d:0>2d}", .{
-        year_day.year,                 year_day.month.numeric(),         year_day.day_index + 1,
+    std.log.info("🕒 Modified: {d}-{d:0>2}-{d:0>2} {d:0>2}:{d:0>2}:{d:0>2}", .{
+        year_day.year,                 month_day.month.numeric(),        month_day.day_index + 1,
         day_seconds.getHoursIntoDay(), day_seconds.getMinutesIntoHour(), day_seconds.getSecondsIntoMinute(),
     });
 
@@ -244,7 +246,7 @@ fn handleInfoCommand(args: [][]const u8, allocator: std.mem.Allocator) !void {
             .GGUF => try analyzeGGUF(file_path, allocator),
             .SafeTensors => try analyzeSafeTensors(file_path, allocator),
             .Custom => try analyzeCustom(file_path, allocator),
-            else => std.log.info("ℹ️  Detailed analysis not available for {} format", .{format}),
+            else => std.log.info("ℹ️  Detailed analysis not available for {s} format", .{format.toString()}),
         }
     }
 }
@@ -253,8 +255,8 @@ fn handleInfoCommand(args: [][]const u8, allocator: std.mem.Allocator) !void {
 fn handleListFormatsCommand(allocator: std.mem.Allocator) !void {
     _ = allocator;
 
-    std.log.info("📋 Supported Model Formats");
-    std.log.info("===========================");
+    std.log.info("📋 Supported Model Formats", .{});
+    std.log.info("===========================", .{});
 
     const formats = [_]struct { format: ModelFormat, description: []const u8 }{
         .{ .format = .GGUF, .description = "GGUF (llama.cpp) - Efficient quantized format" },
@@ -270,9 +272,9 @@ fn handleListFormatsCommand(allocator: std.mem.Allocator) !void {
         std.log.info("  {s:<12} {s:<15} - {s}", .{ fmt.format.toString(), extension, fmt.description });
     }
 
-    std.log.info("");
-    std.log.info("🔧 Quantization Types");
-    std.log.info("======================");
+    std.log.info("", .{});
+    std.log.info("🔧 Quantization Types", .{});
+    std.log.info("======================", .{});
 
     const quantizations = [_]struct { quant: QuantizationType, description: []const u8 }{
         .{ .quant = .Q4_0, .description = "4-bit quantization (basic)" },
@@ -300,8 +302,8 @@ fn handleListFormatsCommand(allocator: std.mem.Allocator) !void {
 
 /// Handle supported subcommand
 fn handleSupportedCommand(allocator: std.mem.Allocator) !void {
-    std.log.info("🔄 Supported Conversion Pairs");
-    std.log.info("==============================");
+    std.log.info("🔄 Supported Conversion Pairs", .{});
+    std.log.info("==============================", .{});
 
     const conversions = try ConversionUtils.getSupportedConversions(allocator);
     defer allocator.free(conversions);
@@ -309,7 +311,7 @@ fn handleSupportedCommand(allocator: std.mem.Allocator) !void {
     var native_count: usize = 0;
     var experimental_count: usize = 0;
 
-    std.log.info("✅ Native Conversions (Full Support):");
+    std.log.info("✅ Native Conversions (Full Support):", .{});
     for (conversions) |conversion| {
         // Consider GGUF, SafeTensors, Custom as native
         const is_native = (conversion.from == .GGUF or conversion.from == .SafeTensors or conversion.from == .Custom) and
@@ -321,8 +323,8 @@ fn handleSupportedCommand(allocator: std.mem.Allocator) !void {
         }
     }
 
-    std.log.info("");
-    std.log.info("🧪 Experimental Conversions (Limited Support):");
+    std.log.info("", .{});
+    std.log.info("🧪 Experimental Conversions (Limited Support):", .{});
     for (conversions) |conversion| {
         const is_experimental = !((conversion.from == .GGUF or conversion.from == .SafeTensors or conversion.from == .Custom) and
             (conversion.to == .GGUF or conversion.to == .SafeTensors or conversion.to == .Custom));
@@ -333,7 +335,7 @@ fn handleSupportedCommand(allocator: std.mem.Allocator) !void {
         }
     }
 
-    std.log.info("");
+    std.log.info("", .{});
     std.log.info("📊 Summary: {d} native, {d} experimental ({d} total)", .{ native_count, experimental_count, conversions.len });
 }
 
@@ -375,21 +377,21 @@ fn progressCallback(progress: f32, message: []const u8) void {
     const bar_width = 40;
     const filled = @as(usize, @intFromFloat(progress * @as(f32, @floatFromInt(bar_width))));
 
-    std.debug.print("\r🔄 [");
+    std.debug.print("\r🔄 [", .{});
     var i: usize = 0;
     while (i < bar_width) : (i += 1) {
         if (i < filled) {
-            std.debug.print("█");
+            std.debug.print("█", .{});
         } else if (i == filled and progress < 1.0) {
-            std.debug.print("▶");
+            std.debug.print("▶", .{});
         } else {
-            std.debug.print("░");
+            std.debug.print("░", .{});
         }
     }
-    std.debug.print("] {d:5.1f}% {s}", .{ progress * 100, message });
+    std.debug.print("] {d:5.1}% {s}", .{ progress * 100, message });
 
     if (progress >= 1.0) {
-        std.debug.print("\n");
+        std.debug.print("\n", .{});
     }
 }
 
@@ -397,9 +399,9 @@ fn progressCallback(progress: f32, message: []const u8) void {
 fn analyzeGGUF(file_path: []const u8, allocator: std.mem.Allocator) !void {
     _ = allocator;
 
-    std.log.info("");
-    std.log.info("🔍 GGUF Analysis");
-    std.log.info("================");
+    std.log.info("", .{});
+    std.log.info("🔍 GGUF Analysis", .{});
+    std.log.info("================", .{});
 
     const file = std.fs.cwd().openFile(file_path, .{}) catch |err| {
         std.log.warn("Failed to analyze GGUF file: {}", .{err});
@@ -414,7 +416,7 @@ fn analyzeGGUF(file_path: []const u8, allocator: std.mem.Allocator) !void {
     };
 
     if (std.mem.startsWith(u8, &header_buffer, "GGUF")) {
-        std.log.info("✅ Valid GGUF magic header found");
+        std.log.info("✅ Valid GGUF magic header found", .{});
 
         // Read version (simplified parsing)
         if (header_buffer.len >= 8) {
@@ -422,19 +424,19 @@ fn analyzeGGUF(file_path: []const u8, allocator: std.mem.Allocator) !void {
             std.log.info("📋 GGUF Version: {d}", .{version});
         }
     } else {
-        std.log.warn("❌ Invalid GGUF magic header");
+        std.log.warn("❌ Invalid GGUF magic header", .{});
     }
 
-    std.log.info("ℹ️  Full GGUF analysis requires complete parser implementation");
+    std.log.info("ℹ️  Full GGUF analysis requires complete parser implementation", .{});
 }
 
 /// Analyze SafeTensors file format
 fn analyzeSafeTensors(file_path: []const u8, allocator: std.mem.Allocator) !void {
     _ = allocator;
 
-    std.log.info("");
-    std.log.info("🔍 SafeTensors Analysis");
-    std.log.info("=======================");
+    std.log.info("", .{});
+    std.log.info("🔍 SafeTensors Analysis", .{});
+    std.log.info("=======================", .{});
 
     const file = std.fs.cwd().openFile(file_path, .{}) catch |err| {
         std.log.warn("Failed to analyze SafeTensors file: {}", .{err});
@@ -452,21 +454,21 @@ fn analyzeSafeTensors(file_path: []const u8, allocator: std.mem.Allocator) !void
     std.log.info("📋 Header size: {d} bytes", .{header_size});
 
     if (header_size > 0 and header_size < 1024 * 1024) {
-        std.log.info("✅ Header size looks reasonable");
+        std.log.info("✅ Header size looks reasonable", .{});
     } else {
         std.log.warn("❌ Header size seems invalid: {d}", .{header_size});
     }
 
-    std.log.info("ℹ️  Full SafeTensors analysis requires JSON parser implementation");
+    std.log.info("ℹ️  Full SafeTensors analysis requires JSON parser implementation", .{});
 }
 
 /// Analyze custom ZigLlama format
 fn analyzeCustom(file_path: []const u8, allocator: std.mem.Allocator) !void {
     _ = allocator;
 
-    std.log.info("");
-    std.log.info("🔍 ZigLlama Custom Format Analysis");
-    std.log.info("==================================");
+    std.log.info("", .{});
+    std.log.info("🔍 ZigLlama Custom Format Analysis", .{});
+    std.log.info("==================================", .{});
 
     const file = std.fs.cwd().openFile(file_path, .{}) catch |err| {
         std.log.warn("Failed to analyze custom file: {}", .{err});
@@ -481,21 +483,21 @@ fn analyzeCustom(file_path: []const u8, allocator: std.mem.Allocator) !void {
     };
 
     if (std.mem.eql(u8, &magic_buffer, "ZIGLLAMA")) {
-        std.log.info("✅ Valid ZigLlama magic header found");
+        std.log.info("✅ Valid ZigLlama magic header found", .{});
 
         var metadata_len_buffer: [4]u8 = undefined;
         _ = file.readAll(&metadata_len_buffer) catch {
-            std.log.warn("Failed to read metadata length");
+            std.log.warn("Failed to read metadata length", .{});
             return;
         };
 
         const metadata_len = std.mem.readInt(u32, &metadata_len_buffer, .little);
         std.log.info("📋 Metadata length: {d} bytes", .{metadata_len});
     } else {
-        std.log.warn("❌ Invalid ZigLlama magic header");
+        std.log.warn("❌ Invalid ZigLlama magic header", .{});
     }
 
-    std.log.info("ℹ️  This is the ZigLlama educational format");
+    std.log.info("ℹ️  This is the ZigLlama educational format", .{});
 }
 
 /// Print main usage
