@@ -17,24 +17,31 @@ git clone https://github.com/local-llm-net/zigllm.git
 cd zigllm
 ```
 
-These commands work today. Each was run on a fresh clone while writing this guide:
+These are the commands CI runs (see `.github/workflows/ci.yml`, which is the source of truth for what must pass):
 
 ```bash
-zig build test-foundation                            # layer 1 tests (about 10 s the first time)
-zig run examples/simple_demo.zig                     # narrated tour of the six layers
-zig run -O ReleaseFast examples/benchmark_demo.zig   # naive vs SIMD matmul (about 7 s)
-zig run examples/parity_demo.zig
-zig run examples/multi_modal_concepts_demo.zig
+zig build                  # build the library and demo
+zig build test             # all tests: inline tests in src/ plus every file in tests/
+zig build examples         # build every example into zig-out/bin/examples/
+zig fmt --check .          # formatting
+```
+
+While you work, the narrower steps are faster:
+
+```bash
+zig build test-lib                 # inline tests in src/ only
+zig build test-files               # files in tests/ only
+zig build test-foundation          # one layer at a time (also test-linear-algebra, ...)
+zig run examples/simple_demo.zig   # narrated tour of the six layers
 ```
 
 Expect 10 minutes from a clean machine, most of it downloading Zig.
 
 Known gaps, each tracked in an issue. Please don't try to fix them as part of an unrelated change:
 
-- `zig build test` and `zig build test-linear-algebra` don't compile yet. Part of `src/` already uses a newer standard library than `build.zig` (#1).
-- The files in `tests/` and the examples that import `../src/...` aren't built by `build.zig` (#4), and `zig build bench` is an empty step (#7).
-- The tree isn't `zig fmt`-clean yet, so `zig fmt --check src tests examples` reports many files. Check just the files you touched with `zig fmt --check path/to/file.zig`.
-- If a CI workflow exists in `.github/workflows/` when you read this (#3), it is the source of truth for what must pass.
+- The `bert`, `gemma`, `mamba` and `starcoder` models import modules that don't exist yet, so they are left out of the build (the README lists them).
+- The converter's load/save and the server's text generation are placeholders.
+- Generic and `anytype` functions are only type-checked where something uses them, so give new generic code a test that instantiates it.
 
 **Running a single file's tests.** `zig test src/linear_algebra/quantization.zig` fails with `import of file outside module path`, because files under `src/` import their siblings with `../`. Run them from a test root at the top of `src/` instead. For example, a file `src/my_test.zig` containing `test { _ = @import("linear_algebra/quantization.zig"); }` runs with `zig test src/my_test.zig`. The same works for `neural_primitives/*.zig`.
 
@@ -50,8 +57,8 @@ Known gaps, each tracked in an issue. Please don't try to fix them as part of an
 | `src/inference/` | Layer 6: generation, sampling, KV cache, batching, streaming, grammar constraints, profiling | work on text generation |
 | `src/evaluation/`, `src/server/`, `src/tools/` | Perplexity, the CLI and HTTP server, the model converter | work on tooling around the layers |
 | `src/main.zig` | Library root, and the root of `zig build test` | see how the layers are exported |
-| `build.zig` | Build and test steps | add a build step (#7, #4) |
-| `tests/` | Per-topic test files (not built by `build.zig` yet, #4) | find existing tests for a component |
+| `build.zig` | Build and test steps | add a build step (#7) |
+| `tests/` | Per-topic test files, run by `zig build test-files` | find existing tests for a component |
 | `examples/` | Runnable demos (see the README for which ones run today) | try the code, or add a demo |
 | `benchmarks/` | Benchmark harness (not in the build yet) | work on performance measurement |
 | `docs/01-foundations/` ... `docs/06-inference/` | One write-up per layer, the learning path | learn a layer before you change it, or improve an explanation |
@@ -63,17 +70,17 @@ Known gaps, each tracked in an issue. Please don't try to fix them as part of an
 
 These are open, unclaimed code tasks. Comment on the issue to claim it first.
 
-- **#7 Make `zig build bench` run the matmul benchmark.** Start at the empty `bench` step at the bottom of `build.zig`. `examples/benchmark_demo.zig` only imports `std`, so it needs nothing else from the library.
+- **#7 Make `zig build bench` run the matmul benchmark.** Start at the `bench` step in `build.zig`, which runs `benchmarks/main.zig`. `examples/benchmark_demo.zig` only imports `std`, so it needs nothing else from the library.
 - **#17 Golden-value tests for Q4_0, Q4_1 and Q8_0.** Start at `quantizeTensor` and `dequantizeTensor` in `src/linear_algebra/quantization.zig`, generate expected bytes with `gguf.quants` in Python, and run the tests from a test root as described under "Running a single file's tests".
 - **#10 Golden-value tests for RMSNorm, LayerNorm, SwiGLU, GELU and RoPE.** Start with `rmsNorm` in `src/neural_primitives/normalization.zig` and `rotaryPositionalEmbedding` in `src/neural_primitives/embeddings.zig`, with reference outputs from PyTorch.
 
-The [roadmap board](https://github.com/orgs/local-llm-net/projects/1) has the rest, including the bigger build work in #1 and #4.
+The [roadmap board](https://github.com/orgs/local-llm-net/projects/1) has the rest, including the models that don't build yet.
 
 ## How to test a change
 
-- Run `zig build test-foundation` and the four examples above. They must still pass.
+- Run `zig build test` and `zig build examples`. Both must pass, as they do in CI.
 - Add a `test` block next to new code, and make sure a `zig build` step or a test root reaches it. A test that nothing compiles doesn't count. Say in the PR exactly which command runs it.
-- Run `zig fmt` on the files you touched.
+- Run `zig fmt .` before you commit; CI checks it.
 - If you change an explanation in code, update the matching write-up in `docs/0N-.../` so the two agree.
 
 ## What a good PR looks like
