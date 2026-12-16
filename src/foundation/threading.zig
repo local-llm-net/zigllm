@@ -68,7 +68,7 @@ pub const CpuTopology = struct {
     }
 
     pub fn print(self: CpuTopology) void {
-        std.debug.print("=== CPU Topology ===\n");
+        std.debug.print("=== CPU Topology ===\n", .{});
         std.debug.print("Cores: {}\n", .{self.num_cores});
         std.debug.print("Threads: {}\n", .{self.num_threads});
         std.debug.print("NUMA Nodes: {}\n", .{self.num_numa_nodes});
@@ -76,7 +76,7 @@ pub const CpuTopology = struct {
         std.debug.print("L1 Cache: {} KB\n", .{self.l1_cache_size / 1024});
         std.debug.print("L2 Cache: {} KB\n", .{self.l2_cache_size / 1024});
         std.debug.print("L3 Cache: {} KB\n", .{self.l3_cache_size / 1024});
-        std.debug.print("====================\n");
+        std.debug.print("====================\n", .{});
     }
 };
 
@@ -84,15 +84,15 @@ pub const CpuTopology = struct {
 pub const WorkItem = struct {
     func: *const fn (*WorkItem) void,
     data: ?*anyopaque = null,
-    completed: std.atomic.Atomic(bool) = std.atomic.Atomic(bool).init(false),
+    completed: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
 
     pub fn execute(self: *WorkItem) void {
         self.func(self);
-        self.completed.store(true, .Release);
+        self.completed.store(true, .release);
     }
 
     pub fn isCompleted(self: *const WorkItem) bool {
-        return self.completed.load(.Acquire);
+        return self.completed.load(.acquire);
     }
 
     pub fn waitForCompletion(self: *const WorkItem) void {
@@ -103,11 +103,20 @@ pub const WorkItem = struct {
 };
 
 // Work-Stealing Queue
+//
+// Each worker owns one queue. The owner pushes and pops at the tail (LIFO,
+// good cache locality); idle workers steal from the head (FIFO, oldest work).
+//
+// Educational note: production work-stealing deques (Chase-Lev) are lock-free
+// and rely on carefully ordered atomics. Here a mutex guards the ring buffer:
+// the push/pop/steal semantics are the same, but the code is easy to verify
+// and free of data races, which matters more in a teaching codebase.
 pub const WorkStealingQueue = struct {
     items: []?*WorkItem,
-    head: std.atomic.Atomic(u32),
-    tail: std.atomic.Atomic(u32),
+    head: u32,
+    tail: u32,
     capacity: u32,
+    mutex: std.Thread.Mutex = .{},
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, capacity: u32) !WorkStealingQueue {
@@ -116,8 +125,8 @@ pub const WorkStealingQueue = struct {
 
         return WorkStealingQueue{
             .items = items,
-            .head = std.atomic.Atomic(u32).init(0),
-            .tail = std.atomic.Atomic(u32).init(0),
+            .head = 0,
+            .tail = 0,
             .capacity = capacity,
             .allocator = allocator,
         };
@@ -127,55 +136,56 @@ pub const WorkStealingQueue = struct {
         self.allocator.free(self.items);
     }
 
+    /// Push work at the tail. Returns false if the queue is full.
     pub fn push(self: *WorkStealingQueue, item: *WorkItem) bool {
-        const tail = self.tail.load(.Acquire);
-        const next_tail = (tail + 1) % self.capacity;
+        self.mutex.lock();
+        defer self.mutex.unlock();
 
-        if (next_tail == self.head.load(.Acquire)) {
-            return false; // Queue full
+        const next_tail = (self.tail + 1) % self.capacity;
+        if (next_tail == self.head) {
+            return false; // Queue full (one slot is kept empty)
         }
 
-        self.items[tail] = item;
-        self.tail.store(next_tail, .Release);
+        self.items[self.tail] = item;
+        self.tail = next_tail;
         return true;
     }
 
+    /// Owner side: take the most recently pushed item (LIFO).
     pub fn pop(self: *WorkStealingQueue) ?*WorkItem {
-        const tail = self.tail.load(.Acquire);
-        if (tail == self.head.load(.Acquire)) {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+
+        if (self.tail == self.head) {
             return null; // Queue empty
         }
 
-        const prev_tail = if (tail == 0) self.capacity - 1 else tail - 1;
+        const prev_tail = if (self.tail == 0) self.capacity - 1 else self.tail - 1;
         const item = self.items[prev_tail];
         self.items[prev_tail] = null;
-        self.tail.store(prev_tail, .Release);
+        self.tail = prev_tail;
         return item;
     }
 
+    /// Thief side: take the oldest item (FIFO).
     pub fn steal(self: *WorkStealingQueue) ?*WorkItem {
-        const head = self.head.load(.Acquire);
-        if (head == self.tail.load(.Acquire)) {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+
+        if (self.head == self.tail) {
             return null; // Queue empty
         }
 
-        const item = self.items[head];
-        if (item == null) {
-            return null;
-        }
-
-        const next_head = (head + 1) % self.capacity;
-        if (self.head.compareAndSwap(head, next_head, .AcqRel, .Monotonic) == null) {
-            return item;
-        }
-
-        return null; // Someone else got it
+        const item = self.items[self.head];
+        self.items[self.head] = null;
+        self.head = (self.head + 1) % self.capacity;
+        return item;
     }
 
-    pub fn size(self: *const WorkStealingQueue) u32 {
-        const tail = self.tail.load(.Acquire);
-        const head = self.head.load(.Acquire);
-        return if (tail >= head) tail - head else self.capacity - head + tail;
+    pub fn size(self: *WorkStealingQueue) u32 {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        return if (self.tail >= self.head) self.tail - self.head else self.capacity - self.head + self.tail;
     }
 };
 
@@ -185,7 +195,7 @@ pub const Worker = struct {
     thread: std.Thread,
     queue: WorkStealingQueue,
     pool: *ThreadPool,
-    should_stop: std.atomic.Atomic(bool),
+    should_stop: std.atomic.Value(bool),
 
     pub fn init(allocator: std.mem.Allocator, id: u32, pool: *ThreadPool) !Worker {
         return Worker{
@@ -193,7 +203,7 @@ pub const Worker = struct {
             .thread = undefined,
             .queue = try WorkStealingQueue.init(allocator, 256),
             .pool = pool,
-            .should_stop = std.atomic.Atomic(bool).init(false),
+            .should_stop = std.atomic.Value(bool).init(false),
         };
     }
 
@@ -206,12 +216,12 @@ pub const Worker = struct {
     }
 
     pub fn stop(self: *Worker) void {
-        self.should_stop.store(true, .Release);
+        self.should_stop.store(true, .release);
         self.thread.join();
     }
 
     fn workerLoop(self: *Worker) void {
-        while (!self.should_stop.load(.Acquire)) {
+        while (!self.should_stop.load(.acquire)) {
             // Try to get work from own queue first
             var work_item = self.queue.pop();
 
@@ -249,25 +259,33 @@ pub const ThreadPool = struct {
     config: ThreadPoolConfig,
     topology: CpuTopology,
     allocator: std.mem.Allocator,
-    next_worker: std.atomic.Atomic(u32),
+    next_worker: std.atomic.Value(u32),
+    running: bool = false,
 
+    /// Create the pool and its worker queues. Threads are not started until
+    /// `start` is called, so work can be queued (and inspected) beforehand.
     pub fn init(allocator: std.mem.Allocator, config: ThreadPoolConfig) !ThreadPool {
         const topology = CpuTopology.detect();
 
         const workers = try allocator.alloc(Worker, config.num_threads);
         errdefer allocator.free(workers);
 
-        var pool = ThreadPool{
+        const pool = ThreadPool{
             .workers = workers,
             .config = config,
             .topology = topology,
             .allocator = allocator,
-            .next_worker = std.atomic.Atomic(u32).init(0),
+            .next_worker = std.atomic.Value(u32).init(0),
         };
 
-        // Initialize workers
+        // Initialize workers. Each worker's back-pointer to the pool is set in
+        // `start`, once the pool has reached its final address (returning
+        // `pool` by value here would leave a pointer to this stack frame).
+        var initialized: usize = 0;
+        errdefer for (workers[0..initialized]) |*worker| worker.deinit();
         for (workers, 0..) |*worker, i| {
-            worker.* = try Worker.init(allocator, @intCast(i), &pool);
+            worker.* = try Worker.init(allocator, @intCast(i), undefined);
+            initialized += 1;
         }
 
         return pool;
@@ -282,26 +300,40 @@ pub const ThreadPool = struct {
     }
 
     pub fn start(self: *ThreadPool) !void {
+        if (self.running) return;
         for (self.workers) |*worker| {
-            try worker.start();
+            worker.pool = self;
+            worker.should_stop.store(false, .release);
         }
+        for (self.workers, 0..) |*worker, i| {
+            worker.start() catch |err| {
+                // Stop the workers that did start before reporting the error
+                for (self.workers[0..i]) |*started| started.stop();
+                return err;
+            };
+        }
+        self.running = true;
 
         std.debug.print("Thread pool started with {} workers\n", .{self.workers.len});
         if (self.config.numa_policy != .disabled) {
-            std.debug.print("NUMA policy: {}\n", .{self.config.numa_policy});
+            std.debug.print("NUMA policy: {s}\n", .{@tagName(self.config.numa_policy)});
         }
     }
 
+    /// Stop and join all worker threads. Safe to call more than once, and on
+    /// a pool that was never started.
     pub fn stop(self: *ThreadPool) void {
+        if (!self.running) return;
         for (self.workers) |*worker| {
             worker.stop();
         }
-        std.debug.print("Thread pool stopped\n");
+        self.running = false;
+        std.debug.print("Thread pool stopped\n", .{});
     }
 
     pub fn submit(self: *ThreadPool, work_item: *WorkItem) bool {
         // Round-robin assignment to worker queues
-        const worker_id = self.next_worker.fetchAdd(1, .AcqRel) % @as(u32, @intCast(self.workers.len));
+        const worker_id = self.next_worker.fetchAdd(1, .acq_rel) % @as(u32, @intCast(self.workers.len));
         return self.workers[worker_id].queue.push(work_item);
     }
 
@@ -314,6 +346,7 @@ pub const ThreadPool = struct {
         return @intCast(self.workers.len);
     }
 
+    /// Caller owns the returned slice (allocated with the pool's allocator).
     pub fn getQueueSizes(self: *const ThreadPool) []u32 {
         var sizes = self.allocator.alloc(u32, self.workers.len) catch return &[_]u32{};
         for (self.workers, 0..) |*worker, i| {
@@ -333,9 +366,9 @@ pub const ParallelOps = struct {
 
     // Parallel Matrix Multiplication Context
     const MatMulContext = struct {
-        a: *const Tensor,
-        b: *const Tensor,
-        c: *Tensor,
+        a: *const Tensor(f32),
+        b: *const Tensor(f32),
+        c: *Tensor(f32),
         start_row: u32,
         end_row: u32,
         allocator: std.mem.Allocator,
@@ -348,32 +381,32 @@ pub const ParallelOps = struct {
                 for (0..ctx.c.shape[1]) |j| {
                     var sum: f32 = 0.0;
                     for (0..ctx.a.shape[1]) |k| {
-                        const a_val = ctx.a.get(&[_]u32{ @intCast(i), @intCast(k) }) catch 0.0;
-                        const b_val = ctx.b.get(&[_]u32{ @intCast(k), @intCast(j) }) catch 0.0;
+                        const a_val = ctx.a.get(&[_]usize{ i, k }) catch 0.0;
+                        const b_val = ctx.b.get(&[_]usize{ k, j }) catch 0.0;
                         sum += a_val * b_val;
                     }
-                    ctx.c.set(&[_]u32{ @intCast(i), @intCast(j) }, sum) catch {};
+                    ctx.c.set(&[_]usize{ i, j }, sum) catch {};
                 }
             }
         }
     };
 
-    pub fn matmul(self: *ParallelOps, a: *const Tensor, b: *const Tensor, c: *Tensor) !void {
-        const num_workers = self.thread_pool.getWorkerCount();
-        const rows_per_worker = @max(1, c.shape[0] / num_workers);
+    pub fn matmul(self: *ParallelOps, a: *const Tensor(f32), b: *const Tensor(f32), c: *Tensor(f32)) !void {
+        const num_workers: usize = self.thread_pool.getWorkerCount();
+        const rows: usize = c.shape[0];
 
-        var contexts = try self.thread_pool.allocator.alloc(MatMulContext, num_workers);
+        const contexts = try self.thread_pool.allocator.alloc(MatMulContext, num_workers);
         defer self.thread_pool.allocator.free(contexts);
 
-        var work_items = try self.thread_pool.allocator.alloc(WorkItem, num_workers);
+        const work_items = try self.thread_pool.allocator.alloc(WorkItem, num_workers);
         defer self.thread_pool.allocator.free(work_items);
 
         // Create work items
         for (0..num_workers) |i| {
-            const start_row = @as(u32, @intCast(i * rows_per_worker));
-            const end_row = @as(u32, @intCast(@min((i + 1) * rows_per_worker, c.shape[0])));
-
-            if (start_row >= end_row) break;
+            // Split rows as evenly as possible; the first `rows % num_workers`
+            // chunks get one extra row, so every row is covered.
+            const start_row: u32 = @intCast(i * rows / num_workers);
+            const end_row: u32 = @intCast((i + 1) * rows / num_workers);
 
             contexts[i] = MatMulContext{
                 .a = a,
@@ -389,7 +422,8 @@ pub const ParallelOps = struct {
                 .data = &contexts[i],
             };
 
-            _ = self.thread_pool.submit(&work_items[i]);
+            // If the worker's queue is full, run the chunk on this thread
+            if (!self.thread_pool.submit(&work_items[i])) work_items[i].execute();
         }
 
         // Wait for all work to complete
@@ -400,8 +434,8 @@ pub const ParallelOps = struct {
 
     // Parallel Softmax Context
     const SoftmaxContext = struct {
-        input: *const Tensor,
-        output: *Tensor,
+        input: *const Tensor(f32),
+        output: *Tensor(f32),
         start_row: u32,
         end_row: u32,
 
@@ -412,47 +446,47 @@ pub const ParallelOps = struct {
                 // Find maximum for numerical stability
                 var max_val: f32 = -std.math.inf(f32);
                 for (0..ctx.input.shape[1]) |j| {
-                    const val = ctx.input.get(&[_]u32{ @intCast(i), @intCast(j) }) catch 0.0;
+                    const val = ctx.input.get(&[_]usize{ i, j }) catch 0.0;
                     max_val = @max(max_val, val);
                 }
 
                 // Compute exponentials and sum
                 var sum: f32 = 0.0;
                 for (0..ctx.input.shape[1]) |j| {
-                    const val = ctx.input.get(&[_]u32{ @intCast(i), @intCast(j) }) catch 0.0;
+                    const val = ctx.input.get(&[_]usize{ i, j }) catch 0.0;
                     const exp_val = @exp(val - max_val);
-                    ctx.output.set(&[_]u32{ @intCast(i), @intCast(j) }, exp_val) catch {};
+                    ctx.output.set(&[_]usize{ i, j }, exp_val) catch {};
                     sum += exp_val;
                 }
 
                 // Normalize
                 for (0..ctx.output.shape[1]) |j| {
-                    const val = ctx.output.get(&[_]u32{ @intCast(i), @intCast(j) }) catch 0.0;
-                    ctx.output.set(&[_]u32{ @intCast(i), @intCast(j) }, val / sum) catch {};
+                    const val = ctx.output.get(&[_]usize{ i, j }) catch 0.0;
+                    ctx.output.set(&[_]usize{ i, j }, val / sum) catch {};
                 }
             }
         }
     };
 
-    pub fn softmax(self: *ParallelOps, input: *const Tensor, output: *Tensor, axis: u32) !void {
+    pub fn softmax(self: *ParallelOps, input: *const Tensor(f32), output: *Tensor(f32), axis: u32) !void {
         if (axis != 1) {
             return error.UnsupportedAxis; // Only support row-wise softmax for now
         }
 
-        const num_workers = self.thread_pool.getWorkerCount();
-        const rows_per_worker = @max(1, input.shape[0] / num_workers);
+        const num_workers: usize = self.thread_pool.getWorkerCount();
+        const rows: usize = input.shape[0];
 
-        var contexts = try self.thread_pool.allocator.alloc(SoftmaxContext, num_workers);
+        const contexts = try self.thread_pool.allocator.alloc(SoftmaxContext, num_workers);
         defer self.thread_pool.allocator.free(contexts);
 
-        var work_items = try self.thread_pool.allocator.alloc(WorkItem, num_workers);
+        const work_items = try self.thread_pool.allocator.alloc(WorkItem, num_workers);
         defer self.thread_pool.allocator.free(work_items);
 
         for (0..num_workers) |i| {
-            const start_row = @as(u32, @intCast(i * rows_per_worker));
-            const end_row = @as(u32, @intCast(@min((i + 1) * rows_per_worker, input.shape[0])));
-
-            if (start_row >= end_row) break;
+            // Split rows as evenly as possible; the first `rows % num_workers`
+            // chunks get one extra row, so every row is covered.
+            const start_row: u32 = @intCast(i * rows / num_workers);
+            const end_row: u32 = @intCast((i + 1) * rows / num_workers);
 
             contexts[i] = SoftmaxContext{
                 .input = input,
@@ -466,7 +500,8 @@ pub const ParallelOps = struct {
                 .data = &contexts[i],
             };
 
-            _ = self.thread_pool.submit(&work_items[i]);
+            // If the worker's queue is full, run the chunk on this thread
+            if (!self.thread_pool.submit(&work_items[i])) work_items[i].execute();
         }
 
         for (work_items) |*item| {
@@ -495,27 +530,33 @@ pub const NumaAllocator = struct {
             .vtable = &.{
                 .alloc = allocFn,
                 .resize = resizeFn,
+                .remap = remapFn,
                 .free = freeFn,
             },
         };
     }
 
-    fn allocFn(ctx: *anyopaque, len: usize, log2_ptr_align: u8, ra: usize) ?[*]u8 {
+    fn allocFn(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
         const self = @as(*NumaAllocator, @ptrCast(@alignCast(ctx)));
 
         // For now, just delegate to base allocator
         // In production, would use numa_alloc_local(), numa_alloc_interleaved(), etc.
-        return self.base_allocator.rawAlloc(len, log2_ptr_align, ra);
+        return self.base_allocator.rawAlloc(len, alignment, ra);
     }
 
-    fn resizeFn(ctx: *anyopaque, buf: []u8, log2_buf_align: u8, new_len: usize, ra: usize) bool {
+    fn resizeFn(ctx: *anyopaque, buf: []u8, alignment: std.mem.Alignment, new_len: usize, ra: usize) bool {
         const self = @as(*NumaAllocator, @ptrCast(@alignCast(ctx)));
-        return self.base_allocator.rawResize(buf, log2_buf_align, new_len, ra);
+        return self.base_allocator.rawResize(buf, alignment, new_len, ra);
     }
 
-    fn freeFn(ctx: *anyopaque, buf: []u8, log2_buf_align: u8, ra: usize) void {
+    fn remapFn(ctx: *anyopaque, buf: []u8, alignment: std.mem.Alignment, new_len: usize, ra: usize) ?[*]u8 {
         const self = @as(*NumaAllocator, @ptrCast(@alignCast(ctx)));
-        self.base_allocator.rawFree(buf, log2_buf_align, ra);
+        return self.base_allocator.rawRemap(buf, alignment, new_len, ra);
+    }
+
+    fn freeFn(ctx: *anyopaque, buf: []u8, alignment: std.mem.Alignment, ra: usize) void {
+        const self = @as(*NumaAllocator, @ptrCast(@alignCast(ctx)));
+        self.base_allocator.rawFree(buf, alignment, ra);
     }
 
     pub fn getPreferredNode(self: *NumaAllocator, thread_id: u32) u32 {
@@ -539,8 +580,8 @@ pub const ThreadingUtils = struct {
         _ = core_id;
     }
 
-    pub fn getCurrentThreadId() u32 {
-        return @intCast(std.Thread.getCurrentId());
+    pub fn getCurrentThreadId() std.Thread.Id {
+        return std.Thread.getCurrentId();
     }
 
     pub fn yield() void {
@@ -548,62 +589,58 @@ pub const ThreadingUtils = struct {
     }
 
     pub fn sleep(ms: u64) void {
-        std.time.sleep(ms * std.time.ns_per_ms);
+        std.Thread.sleep(ms * std.time.ns_per_ms);
     }
+
+    /// Typical cache line size on modern x86_64 and ARM64 CPUs. (Apple M-series
+    /// cores use 128-byte lines for some caches; 64 is still a safe alignment
+    /// for avoiding false sharing between adjacent small objects.)
+    pub const cache_line_size = 64;
 
     pub fn getCacheLineSize() u32 {
-        // Detect cache line size - typically 64 bytes on modern CPUs
-        return 64;
+        return cache_line_size;
     }
 
-    // Cache-aligned memory allocation
-    pub fn allocAligned(allocator: std.mem.Allocator, comptime T: type, count: usize) ![]T {
-        const cache_line_size = getCacheLineSize();
-        const alignment = @max(@alignOf(T), cache_line_size);
-
-        // Allocate extra space for alignment
-        const total_size = count * @sizeOf(T) + alignment;
-        const raw_mem = try allocator.alloc(u8, total_size);
-
-        // Calculate aligned pointer
-        const addr = @intFromPtr(raw_mem.ptr);
-        const aligned_addr = (addr + alignment - 1) & ~(alignment - 1);
-        const aligned_ptr = @as([*]T, @ptrFromInt(aligned_addr));
-
-        return aligned_ptr[0..count];
+    /// Cache-line-aligned allocation. Free the result with `allocator.free`.
+    ///
+    /// Aligning hot per-thread data to cache lines avoids "false sharing", where
+    /// two threads write different variables that happen to share a line and
+    /// the line ping-pongs between cores.
+    pub fn allocAligned(allocator: std.mem.Allocator, comptime T: type, count: usize) ![]align(@max(@alignOf(T), cache_line_size)) T {
+        return allocator.alignedAlloc(T, .fromByteUnits(@max(@alignOf(T), cache_line_size)), count);
     }
 };
 
 // Performance Monitoring
 pub const ThreadPoolStats = struct {
-    total_tasks_executed: std.atomic.Atomic(u64),
-    total_work_stolen: std.atomic.Atomic(u64),
+    total_tasks_executed: std.atomic.Value(u64),
+    total_work_stolen: std.atomic.Value(u64),
     average_queue_depth: f64,
     cpu_utilization: f64,
 
     pub fn init() ThreadPoolStats {
         return ThreadPoolStats{
-            .total_tasks_executed = std.atomic.Atomic(u64).init(0),
-            .total_work_stolen = std.atomic.Atomic(u64).init(0),
+            .total_tasks_executed = std.atomic.Value(u64).init(0),
+            .total_work_stolen = std.atomic.Value(u64).init(0),
             .average_queue_depth = 0.0,
             .cpu_utilization = 0.0,
         };
     }
 
     pub fn recordTaskExecution(self: *ThreadPoolStats) void {
-        _ = self.total_tasks_executed.fetchAdd(1, .AcqRel);
+        _ = self.total_tasks_executed.fetchAdd(1, .acq_rel);
     }
 
     pub fn recordWorkSteal(self: *ThreadPoolStats) void {
-        _ = self.total_work_stolen.fetchAdd(1, .AcqRel);
+        _ = self.total_work_stolen.fetchAdd(1, .acq_rel);
     }
 
     pub fn print(self: *const ThreadPoolStats) void {
-        std.debug.print("=== Thread Pool Statistics ===\n");
-        std.debug.print("Total Tasks: {}\n", .{self.total_tasks_executed.load(.Acquire)});
-        std.debug.print("Work Stolen: {}\n", .{self.total_work_stolen.load(.Acquire)});
-        std.debug.print("Avg Queue Depth: {:.2}\n", .{self.average_queue_depth});
-        std.debug.print("CPU Utilization: {:.1}%\n", .{self.cpu_utilization * 100.0});
-        std.debug.print("===============================\n");
+        std.debug.print("=== Thread Pool Statistics ===\n", .{});
+        std.debug.print("Total Tasks: {}\n", .{self.total_tasks_executed.load(.acquire)});
+        std.debug.print("Work Stolen: {}\n", .{self.total_work_stolen.load(.acquire)});
+        std.debug.print("Avg Queue Depth: {d:.2}\n", .{self.average_queue_depth});
+        std.debug.print("CPU Utilization: {d:.1}%\n", .{self.cpu_utilization * 100.0});
+        std.debug.print("===============================\n", .{});
     }
 };

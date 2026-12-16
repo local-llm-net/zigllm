@@ -16,7 +16,7 @@ test "CPU topology detection" {
     try testing.expect(topology.cache_line_size > 0);
     try testing.expect(topology.l1_cache_size > 0);
 
-    std.debug.print("Detected CPU topology:\n");
+    std.debug.print("Detected CPU topology:\n", .{});
     topology.print();
 }
 
@@ -144,23 +144,23 @@ test "parallel matrix multiplication" {
     const allocator = arena.allocator();
 
     // Create small test matrices
-    var a = try Tensor.zeros(allocator, &[_]u32{ 4, 3 });
+    var a = try Tensor(f32).init(allocator, &[_]usize{ 4, 3 });
     defer a.deinit();
-    var b = try Tensor.zeros(allocator, &[_]u32{ 3, 2 });
+    var b = try Tensor(f32).init(allocator, &[_]usize{ 3, 2 });
     defer b.deinit();
-    var c = try Tensor.zeros(allocator, &[_]u32{ 4, 2 });
+    var c = try Tensor(f32).init(allocator, &[_]usize{ 4, 2 });
     defer c.deinit();
 
     // Fill matrices with test data
     for (0..4) |i| {
         for (0..3) |j| {
-            try a.set(&[_]u32{ @intCast(i), @intCast(j) }, @as(f32, @floatFromInt(i + j)));
+            try a.set(&[_]usize{ i, j }, @as(f32, @floatFromInt(i + j)));
         }
     }
 
     for (0..3) |i| {
         for (0..2) |j| {
-            try b.set(&[_]u32{ @intCast(i), @intCast(j) }, @as(f32, @floatFromInt(i * j + 1)));
+            try b.set(&[_]usize{ i, j }, @as(f32, @floatFromInt(i * j + 1)));
         }
     }
 
@@ -183,12 +183,12 @@ test "parallel matrix multiplication" {
     try parallel_ops.matmul(&a, &b, &c);
 
     // Verify result (spot check a few elements)
-    const c00 = try c.get(&[_]u32{ 0, 0 });
-    const c01 = try c.get(&[_]u32{ 0, 1 });
+    const c00 = try c.get(&[_]usize{ 0, 0 });
+    const c01 = try c.get(&[_]usize{ 0, 1 });
 
-    // Expected: C[0,0] = A[0,:] · B[:,0] = [0,1,2] · [1,1,1] = 4
-    // Expected: C[0,1] = A[0,:] · B[:,1] = [0,1,2] · [1,2,3] = 8
-    try testing.expectApproxEqAbs(@as(f32, 4.0), c00, 0.001);
+    // Expected: C[0,0] = A[0,:] · B[:,0] = [0,1,2] · [1,1,1] = 0 + 1 + 2 = 3
+    // Expected: C[0,1] = A[0,:] · B[:,1] = [0,1,2] · [1,2,3] = 0 + 2 + 6 = 8
+    try testing.expectApproxEqAbs(@as(f32, 3.0), c00, 0.001);
     try testing.expectApproxEqAbs(@as(f32, 8.0), c01, 0.001);
 }
 
@@ -198,15 +198,15 @@ test "parallel softmax" {
     const allocator = arena.allocator();
 
     // Create test input
-    var input = try Tensor.zeros(allocator, &[_]u32{ 3, 4 });
+    var input = try Tensor(f32).init(allocator, &[_]usize{ 3, 4 });
     defer input.deinit();
-    var output = try Tensor.zeros(allocator, &[_]u32{ 3, 4 });
+    var output = try Tensor(f32).init(allocator, &[_]usize{ 3, 4 });
     defer output.deinit();
 
     // Fill with test data
     for (0..3) |i| {
         for (0..4) |j| {
-            try input.set(&[_]u32{ @intCast(i), @intCast(j) }, @as(f32, @floatFromInt(j)));
+            try input.set(&[_]usize{ i, j }, @as(f32, @floatFromInt(j)));
         }
     }
 
@@ -232,7 +232,7 @@ test "parallel softmax" {
     for (0..3) |i| {
         var row_sum: f32 = 0.0;
         for (0..4) |j| {
-            const val = try output.get(&[_]u32{ @intCast(i), @intCast(j) });
+            const val = try output.get(&[_]usize{ i, j });
             try testing.expect(val >= 0.0);
             try testing.expect(val <= 1.0);
             row_sum += val;
@@ -286,16 +286,16 @@ test "threading utilities" {
 test "thread pool statistics" {
     var stats = threading.ThreadPoolStats.init();
 
-    try testing.expect(stats.total_tasks_executed.load(.Acquire) == 0);
-    try testing.expect(stats.total_work_stolen.load(.Acquire) == 0);
+    try testing.expect(stats.total_tasks_executed.load(.acquire) == 0);
+    try testing.expect(stats.total_work_stolen.load(.acquire) == 0);
 
     stats.recordTaskExecution();
     stats.recordWorkSteal();
 
-    try testing.expect(stats.total_tasks_executed.load(.Acquire) == 1);
-    try testing.expect(stats.total_work_stolen.load(.Acquire) == 1);
+    try testing.expect(stats.total_tasks_executed.load(.acquire) == 1);
+    try testing.expect(stats.total_work_stolen.load(.acquire) == 1);
 
-    std.debug.print("Thread pool stats:\n");
+    std.debug.print("Thread pool stats:\n", .{});
     stats.print();
 }
 
