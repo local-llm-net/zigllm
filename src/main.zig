@@ -16,6 +16,7 @@ const std = @import("std");
 // Progressive architecture modules
 pub const foundation = struct {
     pub const tensor = @import("foundation/tensor.zig");
+    pub const matrix = @import("foundation/matrix.zig");
     pub const memory_mapping = @import("foundation/memory_mapping.zig");
     pub const gguf_format = @import("foundation/gguf_format.zig");
     pub const blas_integration = @import("foundation/blas_integration.zig");
@@ -47,6 +48,8 @@ pub const models = struct {
     pub const config = @import("models/config.zig");
     pub const tokenizer = @import("models/tokenizer.zig");
     pub const gguf = @import("models/gguf.zig");
+    pub const decoder = @import("models/decoder.zig");
+    pub const multi_modal = @import("models/multi_modal.zig");
     pub const chat_templates = @import("models/chat_templates.zig");
     pub const gpt2 = @import("models/gpt2.zig");
     pub const mistral = @import("models/mistral.zig");
