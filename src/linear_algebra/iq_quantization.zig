@@ -148,449 +148,252 @@ pub const IQuantizer = struct {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Shared helpers
+    // ------------------------------------------------------------------
+
+    /// Number of f32 elements described by `shape`.
+    fn elementCount(shape: []const usize) usize {
+        var total: usize = 1;
+        for (shape) |dim| total *= dim;
+        return total;
+    }
+
+    /// Write the low `nbits` of `value` into `buf` starting at bit `bit_offset`
+    /// (little-endian bit order). Used to pack 3-bit codes that straddle bytes.
+    fn putBits(buf: []u8, bit_offset: usize, nbits: u4, value: u8) void {
+        for (0..nbits) |b| {
+            const bit = (value >> @as(u3, @intCast(b))) & 1;
+            const pos = bit_offset + b;
+            buf[pos / 8] |= bit << @as(u3, @intCast(pos % 8));
+        }
+    }
+
+    /// Read `nbits` starting at bit `bit_offset` (inverse of `putBits`).
+    fn getBits(buf: []const u8, bit_offset: usize, nbits: u4) u8 {
+        var value: u8 = 0;
+        for (0..nbits) |b| {
+            const pos = bit_offset + b;
+            const bit = (buf[pos / 8] >> @as(u3, @intCast(pos % 8))) & 1;
+            value |= bit << @as(u3, @intCast(b));
+        }
+        return value;
+    }
+
+    /// Largest absolute value in `values` (0 for an empty slice).
+    fn maxAbs(values: []const f32) f32 {
+        var m: f32 = 0;
+        for (values) |v| m = @max(m, @abs(v));
+        return m;
+    }
+
+    /// Reinterpret block `index` of a quantized byte buffer as a block struct.
+    fn blockAt(comptime Block: type, data: anytype, index: usize) if (@typeInfo(@TypeOf(data)).pointer.is_const) *const Block else *Block {
+        const ptr = data.ptr + index * @sizeOf(Block);
+        return @ptrCast(@alignCast(ptr));
+    }
+
+    // ------------------------------------------------------------------
+    // IQ1: 1 sign bit per weight + per-group magnitude + one outlier per group
+    // ------------------------------------------------------------------
+    //
+    // A 1-bit code can only say "positive" or "negative", so the magnitude has
+    // to come from somewhere else. This educational IQ1 layout stores:
+    //   * `d`          block scale = largest |w| in the block
+    //   * `qs`         1 sign bit per weight
+    //   * `importance` one 4-bit magnitude per group of 8 weights: the mean |w|
+    //                  of the group's ordinary weights, as a fraction of `d`
+    //   * `qh`         one 4-bit outlier slot per group of 8 weights: a valid
+    //                  flag plus the 3-bit index of the group's most important
+    //                  weight, which is reconstructed at full block scale `d`
+    //
+    // The outlier slot is where importance pays off: the one weight per group
+    // that matters most keeps its magnitude, everything else shares an average.
+
+    const IQ1_GROUP: usize = 8;
+
     /// IQ1 quantization - 1-bit with importance preservation
     fn quantizeIQ1(self: Self, tensor: Tensor(f32)) ![]u8 {
         const num_blocks = (tensor.data.len + QK_IQ - 1) / QK_IQ;
-        const output_size = num_blocks * BlockIQ1S.size();
-        const result = try self.allocator.alloc(u8, output_size);
+        const result = try self.allocator.alloc(u8, num_blocks * BlockIQ1S.size());
+        errdefer self.allocator.free(result);
+        @memset(result, 0);
 
-        // Temporary arrays for importance calculation
-        const importance_scores = try self.allocator.alloc(f32, QK_IQ);
-        defer self.allocator.free(importance_scores);
+        var importance_scores: [QK_IQ]f32 = undefined;
 
-        var block_idx: usize = 0;
-        var data_idx: usize = 0;
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockIQ1S, result, block_idx);
+            const start = block_idx * QK_IQ;
+            const weights = tensor.data[start..@min(start + QK_IQ, tensor.data.len)];
+            const importance = importance_scores[0..weights.len];
+            self.calculateImportance(weights, importance);
 
-        while (block_idx < num_blocks) : (block_idx += 1) {
-            const block_ptr = @as(*BlockIQ1S, @ptrCast(@alignCast(result.ptr + block_idx * BlockIQ1S.size())));
-            const remaining = @min(QK_IQ, tensor.data.len - data_idx);
+            const d = maxAbs(weights);
+            block.d = @floatCast(d);
 
-            // Calculate importance scores for this block
-            @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
-
-            // Find scale factor based on important weights
-            var important_sum: f32 = 0;
-            var important_count: u32 = 0;
-
-            for (0..remaining) |i| {
-                if (importance_scores[i] > 0.5) { // Threshold for "important" weights
-                    important_sum += @abs(tensor.data[data_idx + i]);
-                    important_count += 1;
-                }
+            // Sign bits.
+            for (weights, 0..) |w, i| {
+                if (w >= 0) block.qs[i / 8] |= @as(u8, 1) << @as(u3, @intCast(i % 8));
             }
 
-            const scale = if (important_count > 0) important_sum / @as(f32, @floatFromInt(important_count)) else 1.0;
-            block_ptr.d = @as(f16, @floatCast(scale));
+            // Per-group outlier + shared magnitude.
+            var group_start: usize = 0;
+            var group: usize = 0;
+            while (group_start < weights.len) : ({
+                group_start += IQ1_GROUP;
+                group += 1;
+            }) {
+                const group_end = @min(group_start + IQ1_GROUP, weights.len);
 
-            // Initialize arrays
-            @memset(block_ptr.qs[0..], 0);
-            @memset(block_ptr.importance[0..], 0);
-            @memset(block_ptr.qh[0..], 0);
-
-            // Quantize to 1-bit with importance weighting
-            for (0..remaining) |i| {
-                const weight = tensor.data[data_idx + i];
-                const importance = importance_scores[i];
-
-                // 1-bit quantization: sign only
-                const bit_value: u8 = if (weight >= 0) 1 else 0;
-                const byte_idx = i / 8;
-                const bit_pos = i % 8;
-
-                if (byte_idx < block_ptr.qs.len) {
-                    block_ptr.qs[byte_idx] |= bit_value << @as(u3, @intCast(bit_pos));
+                // The most important weight in the group becomes the outlier,
+                // but only if it is important in absolute terms (> 0.5).
+                var best: usize = group_start;
+                for (group_start..group_end) |i| {
+                    if (importance[i] > importance[best]) best = i;
                 }
+                const has_outlier = importance[best] > 0.5;
 
-                // Store importance levels
-                const importance_byte_idx = i / 16;
-                const quantized_importance = @min(15, @as(u8, @intFromFloat(importance * 15.0)));
-
-                if (importance_byte_idx < block_ptr.importance.len) {
-                    if (i % 2 == 0) {
-                        block_ptr.importance[importance_byte_idx] |= quantized_importance;
-                    } else {
-                        block_ptr.importance[importance_byte_idx] |= quantized_importance << 4;
-                    }
+                var sum: f32 = 0;
+                var count: f32 = 0;
+                for (group_start..group_end) |i| {
+                    if (has_outlier and i == best) continue;
+                    sum += @abs(weights[i]);
+                    count += 1;
                 }
+                const mean = if (count > 0) sum / count else 0;
+                const level: u8 = if (d > 0) @intFromFloat(@min(15.0, @round(mean / d * 15.0))) else 0;
+                const outlier: u8 = if (has_outlier) 0x8 | @as(u8, @intCast(best - group_start)) else 0;
 
-                // Store high precision subset for very important weights
-                if (importance > 0.8) {
-                    const hp_byte_idx = i / 16;
-                    const hp_bit_pos = i % 16;
-
-                    if (hp_byte_idx < block_ptr.qh.len) {
-                        // Store additional precision bit
-                        const precision_bit: u8 = if (@abs(weight) > scale * 0.5) 1 else 0;
-                        block_ptr.qh[hp_byte_idx] |= precision_bit << @as(u4, @intCast(hp_bit_pos % 8));
-                    }
-                }
+                const shift: u3 = if (group % 2 == 0) 0 else 4;
+                block.importance[group / 2] |= level << shift;
+                block.qh[group / 2] |= outlier << shift;
             }
-
-            data_idx += remaining;
         }
 
         return result;
+    }
+
+    fn dequantizeIQ1(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
+        var result = try Tensor(f32).init(self.allocator, shape);
+        errdefer result.deinit();
+        const total = elementCount(shape);
+        const num_blocks = @min(data.len / BlockIQ1S.size(), (total + QK_IQ - 1) / QK_IQ);
+
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockIQ1S, data, block_idx);
+            const d: f32 = @floatCast(block.d);
+            const start = block_idx * QK_IQ;
+            const n = @min(QK_IQ, total - start);
+
+            for (0..n) |i| {
+                const group = i / IQ1_GROUP;
+                const shift: u3 = if (group % 2 == 0) 0 else 4;
+                const level = (block.importance[group / 2] >> shift) & 0x0F;
+                const outlier = (block.qh[group / 2] >> shift) & 0x0F;
+                const is_outlier = (outlier & 0x8) != 0 and (outlier & 0x7) == i % IQ1_GROUP;
+
+                const magnitude = if (is_outlier) d else d * @as(f32, @floatFromInt(level)) / 15.0;
+                const positive = (block.qs[i / 8] >> @as(u3, @intCast(i % 8))) & 1 == 1;
+                result.data[start + i] = if (positive) magnitude else -magnitude;
+            }
+        }
+
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // IQ2: 2-bit signed codes with importance-aware sub-block scales
+    // ------------------------------------------------------------------
+    //
+    // Each weight gets one of four levels {-1, -1/3, +1/3, +1} on one of two
+    // grids:
+    //   * the fine grid of its 32-weight sub-block, scaled by s (`scales`)
+    //   * the coarse grid of the whole block, scaled by d = max |w| (`d`)
+    // `importance_map` holds one bit per weight saying which grid it uses.
+    // Ordinary weights sit on the fine grid; outliers that the fine grid
+    // cannot reach (the weights that matter most) switch to the coarse grid
+    // and keep their magnitude.
+    //
+    // The sub-block scale s is chosen by trying every representable value and
+    // keeping the one with the smallest *importance-weighted* squared error,
+    // so important weights pull the fine grid towards themselves.
+
+    const IQ2_SUB: usize = 32;
+    const iq2_levels = [4]f32{ -1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0 };
+
+    fn iq2Encode(w: f32, s: f32) u8 {
+        if (s <= 0) return 2; // +1/3 * 0 = 0
+        const t = w / s * 1.5 + 1.5; // maps [-s, s] onto [0, 3]
+        return @intFromFloat(std.math.clamp(@round(t), 0.0, 3.0));
+    }
+
+    /// Best encoding of `w` given a fine scale `s` and the block scale `d`.
+    fn iq2Choose(w: f32, s: f32, d: f32) struct { code: u8, coarse: bool, err: f32 } {
+        const fine = iq2Encode(w, s);
+        const coarse = iq2Encode(w, d);
+        const fine_err = @abs(w - iq2_levels[fine] * s);
+        const coarse_err = @abs(w - iq2_levels[coarse] * d);
+        if (coarse_err < fine_err) return .{ .code = coarse, .coarse = true, .err = coarse_err };
+        return .{ .code = fine, .coarse = false, .err = fine_err };
     }
 
     /// IQ2 quantization - 2-bit with adaptive precision
     fn quantizeIQ2(self: Self, tensor: Tensor(f32)) ![]u8 {
         const num_blocks = (tensor.data.len + QK_IQ - 1) / QK_IQ;
-        const output_size = num_blocks * BlockIQ2XS.size();
-        const result = try self.allocator.alloc(u8, output_size);
-
-        const importance_scores = try self.allocator.alloc(f32, QK_IQ);
-        defer self.allocator.free(importance_scores);
-
-        var block_idx: usize = 0;
-        var data_idx: usize = 0;
-
-        while (block_idx < num_blocks) : (block_idx += 1) {
-            const block_ptr = @as(*BlockIQ2XS, @ptrCast(@alignCast(result.ptr + block_idx * BlockIQ2XS.size())));
-            const remaining = @min(QK_IQ, tensor.data.len - data_idx);
-
-            // Calculate importance and find scale
-            @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
-
-            var max_val: f32 = 0;
-            for (0..remaining) |i| {
-                max_val = @max(max_val, @abs(tensor.data[data_idx + i]));
-            }
-
-            const scale = max_val / 3.0; // 2-bit: 0-3 range
-            const inv_scale = if (scale > 0) 1.0 / scale else 0.0;
-            block_ptr.d = @as(f16, @floatCast(scale));
-
-            // Initialize arrays
-            @memset(block_ptr.qs[0..], 0);
-            @memset(block_ptr.scales[0..], 0);
-            @memset(block_ptr.importance_map[0..], 0);
-
-            // Calculate local scales (32 elements per scale)
-            for (0..QK_IQ / 32) |scale_idx| {
-                const sub_start = scale_idx * 32;
-                const sub_end = @min(sub_start + 32, remaining);
-
-                var local_max: f32 = 0;
-                var importance_weight: f32 = 0;
-
-                for (sub_start..sub_end) |i| {
-                    local_max = @max(local_max, @abs(tensor.data[data_idx + i]));
-                    importance_weight += importance_scores[i];
-                }
-
-                // Adjust local scale based on importance
-                const importance_factor = 1.0 + (importance_weight / 32.0);
-                const local_scale = (local_max / 3.0) * importance_factor;
-                const quantized_scale = @min(255, @as(u32, @intFromFloat(local_scale * 255.0)));
-
-                if (scale_idx < block_ptr.scales.len) {
-                    block_ptr.scales[scale_idx] = @as(u8, @intCast(quantized_scale));
-                }
-            }
-
-            // Quantize with 2-bit precision
-            for (0..remaining) |i| {
-                const weight = tensor.data[data_idx + i];
-                const importance = importance_scores[i];
-
-                // 2-bit quantization
-                const quantized = @min(3, @as(u8, @intFromFloat(@abs(weight) * inv_scale + 0.5)));
-                const signed_quantized = if (weight >= 0) quantized else quantized | 0x80;
-
-                // Pack 4 values per byte
-                const packed_idx = i / 4;
-                const shift = @as(u3, @intCast((i % 4) * 2));
-
-                if (packed_idx < block_ptr.qs.len) {
-                    block_ptr.qs[packed_idx] |= (signed_quantized & 0x03) << shift;
-                }
-
-                // Store importance map
-                const imp_byte_idx = i / 8;
-                const imp_bit_pos = i % 8;
-                const is_important: u8 = if (importance > 0.5) 1 else 0;
-
-                if (imp_byte_idx < block_ptr.importance_map.len) {
-                    block_ptr.importance_map[imp_byte_idx] |= is_important << @as(u3, @intCast(imp_bit_pos));
-                }
-            }
-
-            data_idx += remaining;
-        }
-
-        return result;
-    }
-
-    /// IQ3 quantization - 3-bit with importance clustering
-    fn quantizeIQ3(self: Self, tensor: Tensor(f32)) ![]u8 {
-        const num_blocks = (tensor.data.len + QK_IQ - 1) / QK_IQ;
-        const output_size = num_blocks * BlockIQ3S.size();
-        const result = try self.allocator.alloc(u8, output_size);
-
-        const importance_scores = try self.allocator.alloc(f32, QK_IQ);
-        defer self.allocator.free(importance_scores);
-
-        var block_idx: usize = 0;
-        var data_idx: usize = 0;
-
-        while (block_idx < num_blocks) : (block_idx += 1) {
-            const block_ptr = @as(*BlockIQ3S, @ptrCast(@alignCast(result.ptr + block_idx * BlockIQ3S.size())));
-            const remaining = @min(QK_IQ, tensor.data.len - data_idx);
-
-            // Calculate importance scores
-            @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
-
-            // Find scale factor
-            var max_val: f32 = 0;
-            for (0..remaining) |i| {
-                max_val = @max(max_val, @abs(tensor.data[data_idx + i]));
-            }
-
-            const scale = max_val / 7.0; // 3-bit: 0-7 range
-            const inv_scale = if (scale > 0) 1.0 / scale else 0.0;
-            block_ptr.d = @as(f16, @floatCast(scale));
-
-            // Initialize arrays
-            @memset(block_ptr.qs[0..], 0);
-            @memset(block_ptr.qh[0..], 0);
-            @memset(block_ptr.signs[0..], 0);
-            @memset(block_ptr.importance_levels[0..], 0);
-
-            // 3-bit quantization with importance clustering
-            var bit_idx: usize = 0;
-            for (0..remaining) |i| {
-                const weight = tensor.data[data_idx + i];
-                const importance = importance_scores[i];
-
-                // 3-bit quantization
-                const quantized = @min(7, @as(u8, @intFromFloat(@abs(weight) * inv_scale + 0.5)));
-
-                // Pack 3-bit values (8 values in 3 bytes)
-                const byte_group = bit_idx / 24; // Each group of 8 values takes 3 bytes
-                const bit_offset = (bit_idx % 24) % 3;
-
-                if (byte_group * 3 + bit_offset / 8 < block_ptr.qs.len) {
-                    const byte_idx_in_qs = byte_group * 3 + bit_offset / 8;
-                    const shift = bit_offset % 8;
-                    const bit_to_store = (quantized >> (2 - bit_offset)) & 1;
-                    block_ptr.qs[byte_idx_in_qs] |= bit_to_store << @as(u3, @intCast(shift));
-                }
-
-                // Store sign separately
-                const sign_byte_idx = i / 8;
-                const sign_bit_pos = i % 8;
-                const sign_bit: u8 = if (weight >= 0) 1 else 0;
-
-                if (sign_byte_idx < block_ptr.signs.len) {
-                    block_ptr.signs[sign_byte_idx] |= sign_bit << @as(u3, @intCast(sign_bit_pos));
-                }
-
-                // Multi-level importance (4 levels, 2 bits per weight)
-                const importance_level = @min(3, @as(u8, @intFromFloat(importance * 3.0)));
-                const imp_byte_idx = i / 4;
-                const imp_shift = @as(u3, @intCast((i % 4) * 2));
-
-                if (imp_byte_idx < block_ptr.importance_levels.len) {
-                    block_ptr.importance_levels[imp_byte_idx] |= importance_level << imp_shift;
-                }
-
-                // High importance indicators
-                if (importance > 0.75) {
-                    const hi_byte_idx = i / 32;
-                    const hi_bit_pos = i % 32;
-
-                    if (hi_byte_idx < block_ptr.qh.len) {
-                        block_ptr.qh[hi_byte_idx] |= @as(u8, 1) << @as(u3, @intCast(hi_bit_pos % 8));
-                    }
-                }
-
-                bit_idx += 3;
-            }
-
-            data_idx += remaining;
-        }
-
-        return result;
-    }
-
-    /// IQ4 quantization - 4-bit with non-linear importance
-    fn quantizeIQ4(self: Self, tensor: Tensor(f32)) ![]u8 {
-        const num_blocks = (tensor.data.len + QK_IQ - 1) / QK_IQ;
-        const output_size = num_blocks * BlockIQ4NL.size();
-        const result = try self.allocator.alloc(u8, output_size);
-
-        const importance_scores = try self.allocator.alloc(f32, QK_IQ);
-        defer self.allocator.free(importance_scores);
-
-        var block_idx: usize = 0;
-        var data_idx: usize = 0;
-
-        while (block_idx < num_blocks) : (block_idx += 1) {
-            const block_ptr = @as(*BlockIQ4NL, @ptrCast(@alignCast(result.ptr + block_idx * BlockIQ4NL.size())));
-            const remaining = @min(QK_IQ, tensor.data.len - data_idx);
-
-            // Calculate importance scores
-            @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
-
-            // Find scale factor with importance weighting
-            var max_val: f32 = 0;
-            for (0..remaining) |i| {
-                const weight_magnitude = @abs(tensor.data[data_idx + i]);
-                const importance_weighted = weight_magnitude * (1.0 + importance_scores[i]);
-                max_val = @max(max_val, importance_weighted);
-            }
-
-            const scale = max_val / 15.0; // 4-bit: 0-15 range
-            const inv_scale = if (scale > 0) 1.0 / scale else 0.0;
-            block_ptr.d = @as(f16, @floatCast(scale));
-
-            // Create non-linear importance curve
-            for (0..32) |i| {
-                const t = @as(f32, @floatFromInt(i)) / 31.0;
-                // Non-linear curve: more precision for important weights
-                block_ptr.importance_curve[i] = @as(f16, @floatCast(std.math.pow(f32, t, 0.5))); // Square root curve
-            }
-
-            // K-means clustering for important weights
-            var cluster_centers = [_]f32{0} ** 16;
-            var cluster_counts = [_]u32{0} ** 16;
-
-            // Initialize cluster centers with quantiles
-            for (0..16) |i| {
-                const quantile = @as(f32, @floatFromInt(i)) / 15.0;
-                cluster_centers[i] = scale * quantile;
-            }
-
-            // Simple clustering iteration
-            for (0..3) |_| { // 3 iterations of k-means
-                @memset(cluster_counts[0..], 0);
-                @memset(cluster_centers[0..], 0);
-
-                // Assign points to clusters
-                for (0..remaining) |i| {
-                    const weight = @abs(tensor.data[data_idx + i]);
-                    var best_cluster: usize = 0;
-                    var best_distance: f32 = std.math.inf(f32);
-
-                    for (0..16) |c| {
-                        const distance = @abs(weight - cluster_centers[c]);
-                        if (distance < best_distance) {
-                            best_distance = distance;
-                            best_cluster = c;
-                        }
-                    }
-
-                    cluster_centers[best_cluster] += weight;
-                    cluster_counts[best_cluster] += 1;
-                }
-
-                // Update cluster centers
-                for (0..16) |c| {
-                    if (cluster_counts[c] > 0) {
-                        cluster_centers[c] /= @as(f32, @floatFromInt(cluster_counts[c]));
-                    }
-                }
-            }
-
-            // Store cluster centers
-            for (0..16) |i| {
-                block_ptr.cluster_centers[i] = @as(f16, @floatCast(cluster_centers[i]));
-            }
-
-            // Initialize arrays
-            @memset(block_ptr.qs[0..], 0);
-            @memset(block_ptr.cluster_assignments[0..], 0);
-
-            // Quantize with 4-bit precision and cluster assignment
-            for (0..remaining) |i| {
-                const weight = tensor.data[data_idx + i];
-                const importance = importance_scores[i];
-
-                // Find best cluster for this weight
-                var best_cluster: u8 = 0;
-                var best_distance: f32 = std.math.inf(f32);
-
-                for (0..16) |c| {
-                    const distance = @abs(@abs(weight) - cluster_centers[c]);
-                    if (distance < best_distance) {
-                        best_distance = distance;
-                        best_cluster = @as(u8, @intCast(c));
-                    }
-                }
-
-                // Apply importance-based non-linear quantization
-                const importance_factor = 1.0 + importance * 2.0; // Boost important weights
-                const normalized = @abs(weight) * inv_scale * importance_factor;
-                const quantized = @min(15, @as(u8, @intFromFloat(normalized + 0.5)));
-
-                // Store quantized value
-                if (i % 2 == 0) {
-                    block_ptr.qs[i / 2] = quantized;
-                } else {
-                    block_ptr.qs[i / 2] |= quantized << 4;
-                }
-
-                // Store cluster assignment
-                const assign_idx = i / 4;
-                const assign_shift = @as(u3, @intCast((i % 4) * 2));
-
-                if (assign_idx < block_ptr.cluster_assignments.len) {
-                    block_ptr.cluster_assignments[assign_idx] |= (best_cluster & 0x03) << assign_shift;
-                }
-            }
-
-            data_idx += remaining;
-        }
-
-        return result;
-    }
-
-    /// Dequantization implementations (simplified for brevity)
-    fn dequantizeIQ1(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
-        const total_elements = blk: {
-            var total: usize = 1;
-            for (shape) |dim| total *= dim;
-            break :blk total;
-        };
-
-        const result_data = try self.allocator.alloc(f32, total_elements);
-        const result = Tensor(f32){ .data = result_data, .shape = shape };
-
-        const num_blocks = data.len / BlockIQ1S.size();
-        var output_idx: usize = 0;
+        const result = try self.allocator.alloc(u8, num_blocks * BlockIQ2XS.size());
+        errdefer self.allocator.free(result);
+        @memset(result, 0);
+
+        var importance_scores: [QK_IQ]f32 = undefined;
 
         for (0..num_blocks) |block_idx| {
-            const block_ptr = @as(*const BlockIQ1S, @ptrCast(@alignCast(data.ptr + block_idx * BlockIQ1S.size())));
-            const scale = @as(f32, @floatCast(block_ptr.d));
+            const block = blockAt(BlockIQ2XS, result, block_idx);
+            const start = block_idx * QK_IQ;
+            const weights = tensor.data[start..@min(start + QK_IQ, tensor.data.len)];
+            const importance = importance_scores[0..weights.len];
+            self.calculateImportance(weights, importance);
 
-            for (0..QK_IQ) |i| {
-                if (output_idx >= total_elements) break;
+            block.d = @floatCast(maxAbs(weights));
+            const d: f32 = @floatCast(block.d);
 
-                const byte_idx = i / 8;
-                const bit_pos = i % 8;
+            var sub_start: usize = 0;
+            var sub: usize = 0;
+            while (sub_start < weights.len) : ({
+                sub_start += IQ2_SUB;
+                sub += 1;
+            }) {
+                const sub_w = weights[sub_start..@min(sub_start + IQ2_SUB, weights.len)];
+                const sub_imp = importance[sub_start..][0..sub_w.len];
+                const local_max = maxAbs(sub_w);
 
-                if (byte_idx < block_ptr.qs.len) {
-                    const bit = (block_ptr.qs[byte_idx] >> @as(u3, @intCast(bit_pos))) & 1;
-                    const sign: f32 = if (bit == 1) 1.0 else -1.0;
-
-                    // Get importance weight
-                    const imp_byte_idx = i / 16;
-                    const imp_shift = @as(u3, @intCast((i % 16) / 2 * 4));
-                    var importance: f32 = 1.0;
-
-                    if (imp_byte_idx < block_ptr.importance.len) {
-                        const imp_val = (block_ptr.importance[imp_byte_idx] >> imp_shift) & 0x0F;
-                        importance = @as(f32, @floatFromInt(imp_val)) / 15.0;
+                // Search every representable fine scale (s = d * code / 255).
+                // Each squared error is weighted by (0.1 + importance) so
+                // unimportant weights still count a little.
+                var best_code: u8 = 0;
+                var best_err: f32 = std.math.inf(f32);
+                for (1..256) |c| {
+                    const code: u8 = @intCast(c);
+                    const s = d * @as(f32, @floatFromInt(code)) / 255.0;
+                    if (s > local_max * 1.05 + 1e-12) break;
+                    var err: f32 = 0;
+                    for (sub_w, sub_imp) |w, imp| {
+                        const e = iq2Choose(w, s, d).err;
+                        err += (0.1 + imp) * e * e;
                     }
-
-                    result_data[output_idx] = sign * scale * importance;
+                    if (err < best_err) {
+                        best_err = err;
+                        best_code = code;
+                    }
                 }
+                block.scales[sub] = best_code;
+                const s = d * @as(f32, @floatFromInt(best_code)) / 255.0;
 
-                output_idx += 1;
+                for (sub_w, 0..) |w, j| {
+                    const i = sub_start + j;
+                    const choice = iq2Choose(w, s, d);
+                    block.qs[i / 4] |= choice.code << @as(u3, @intCast((i % 4) * 2));
+                    if (choice.coarse) block.importance_map[i / 8] |= @as(u8, 1) << @as(u3, @intCast(i % 8));
+                }
             }
         }
 
@@ -598,34 +401,210 @@ pub const IQuantizer = struct {
     }
 
     fn dequantizeIQ2(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
-        _ = data;
-        // Similar implementation pattern as IQ1 but for 2-bit values
-        // Implementation details omitted for brevity
-        return try self.createDefaultTensor(shape);
+        var result = try Tensor(f32).init(self.allocator, shape);
+        errdefer result.deinit();
+        const total = elementCount(shape);
+        const num_blocks = @min(data.len / BlockIQ2XS.size(), (total + QK_IQ - 1) / QK_IQ);
+
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockIQ2XS, data, block_idx);
+            const d: f32 = @floatCast(block.d);
+            const start = block_idx * QK_IQ;
+            const n = @min(QK_IQ, total - start);
+
+            for (0..n) |i| {
+                const coarse = (block.importance_map[i / 8] >> @as(u3, @intCast(i % 8))) & 1 == 1;
+                const s = if (coarse) d else d * @as(f32, @floatFromInt(block.scales[i / IQ2_SUB])) / 255.0;
+                const code = (block.qs[i / 4] >> @as(u3, @intCast((i % 4) * 2))) & 0x03;
+                result.data[start + i] = iq2_levels[code] * s;
+            }
+        }
+
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // IQ3: 3-bit magnitudes + separate sign bits
+    // ------------------------------------------------------------------
+    //
+    // |w| is quantized to 8 levels (0..7) of the block scale `d` and packed as
+    // 3-bit codes (8 codes per 3 bytes); signs live in their own bitmap.
+    // `importance_levels` (2 bits per weight) and `qh` (one "highly important"
+    // bit per weight in the first 64) are recorded for inspection.
+
+    /// IQ3 quantization - 3-bit with importance clustering
+    fn quantizeIQ3(self: Self, tensor: Tensor(f32)) ![]u8 {
+        const num_blocks = (tensor.data.len + QK_IQ - 1) / QK_IQ;
+        const result = try self.allocator.alloc(u8, num_blocks * BlockIQ3S.size());
+        errdefer self.allocator.free(result);
+        @memset(result, 0);
+
+        var importance_scores: [QK_IQ]f32 = undefined;
+
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockIQ3S, result, block_idx);
+            const start = block_idx * QK_IQ;
+            const weights = tensor.data[start..@min(start + QK_IQ, tensor.data.len)];
+            const importance = importance_scores[0..weights.len];
+            self.calculateImportance(weights, importance);
+
+            const d = maxAbs(weights);
+            block.d = @floatCast(d);
+            const d_stored: f32 = @floatCast(block.d);
+            const inv = if (d_stored > 0) 7.0 / d_stored else 0.0;
+
+            for (weights, importance, 0..) |w, imp, i| {
+                const code: u8 = @intFromFloat(@min(7.0, @round(@abs(w) * inv)));
+                putBits(&block.qs, i * 3, 3, code);
+                if (w >= 0) block.signs[i / 8] |= @as(u8, 1) << @as(u3, @intCast(i % 8));
+
+                const level: u8 = @intFromFloat(@min(3.0, @round(imp * 3.0)));
+                block.importance_levels[i / 4] |= level << @as(u3, @intCast((i % 4) * 2));
+                if (imp > 0.75 and i / 8 < block.qh.len) {
+                    block.qh[i / 8] |= @as(u8, 1) << @as(u3, @intCast(i % 8));
+                }
+            }
+        }
+
+        return result;
     }
 
     fn dequantizeIQ3(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
-        // Implementation for 3-bit IQ dequantization
-        _ = data;
-        return try self.createDefaultTensor(shape);
+        var result = try Tensor(f32).init(self.allocator, shape);
+        errdefer result.deinit();
+        const total = elementCount(shape);
+        const num_blocks = @min(data.len / BlockIQ3S.size(), (total + QK_IQ - 1) / QK_IQ);
+
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockIQ3S, data, block_idx);
+            const d: f32 = @floatCast(block.d);
+            const start = block_idx * QK_IQ;
+            const n = @min(QK_IQ, total - start);
+
+            for (0..n) |i| {
+                const code = getBits(&block.qs, i * 3, 3);
+                const magnitude = d * @as(f32, @floatFromInt(code)) / 7.0;
+                const positive = (block.signs[i / 8] >> @as(u3, @intCast(i % 8))) & 1 == 1;
+                result.data[start + i] = if (positive) magnitude else -magnitude;
+            }
+        }
+
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // IQ4_NL: 4-bit indices into a learned, non-linear 16-entry codebook
+    // ------------------------------------------------------------------
+    //
+    // A uniform 4-bit grid wastes levels where there are no weights. Here each
+    // block learns its own 16 reconstruction values ("cluster centers") with
+    // importance-weighted k-means, so the codebook is non-linear and bends
+    // towards the weights that matter most. Each weight stores a 4-bit index
+    // into that codebook. `importance_curve` records the sqrt curve used to
+    // seed the centers and `cluster_assignments` keeps the coarse group
+    // (index / 4) of every weight, both for inspection.
+
+    const IQ4_KMEANS_ITERATIONS: usize = 10;
+
+    fn nearestCenter(centers: []const f32, w: f32) u8 {
+        var best: u8 = 0;
+        var best_dist: f32 = std.math.inf(f32);
+        for (centers, 0..) |c, idx| {
+            const dist = @abs(w - c);
+            if (dist < best_dist) {
+                best_dist = dist;
+                best = @intCast(idx);
+            }
+        }
+        return best;
+    }
+
+    /// IQ4 quantization - 4-bit with non-linear importance
+    fn quantizeIQ4(self: Self, tensor: Tensor(f32)) ![]u8 {
+        const num_blocks = (tensor.data.len + QK_IQ - 1) / QK_IQ;
+        const result = try self.allocator.alloc(u8, num_blocks * BlockIQ4NL.size());
+        errdefer self.allocator.free(result);
+        @memset(result, 0);
+
+        var importance_scores: [QK_IQ]f32 = undefined;
+
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockIQ4NL, result, block_idx);
+            const start = block_idx * QK_IQ;
+            const weights = tensor.data[start..@min(start + QK_IQ, tensor.data.len)];
+            const importance = importance_scores[0..weights.len];
+            self.calculateImportance(weights, importance);
+
+            var lo: f32 = std.math.inf(f32);
+            var hi: f32 = -std.math.inf(f32);
+            for (weights) |w| {
+                lo = @min(lo, w);
+                hi = @max(hi, w);
+            }
+            block.d = @floatCast(@max(@abs(lo), @abs(hi)));
+
+            // Seed the centers along a square-root curve between lo and hi,
+            // which puts more of them near the larger values.
+            for (0..32) |i| {
+                const t = @as(f32, @floatFromInt(i)) / 31.0;
+                block.importance_curve[i] = @floatCast(std.math.sqrt(t));
+            }
+            var centers: [16]f32 = undefined;
+            for (0..16) |c| {
+                const t = std.math.sqrt(@as(f32, @floatFromInt(c)) / 15.0);
+                centers[c] = lo + (hi - lo) * t;
+            }
+
+            // Importance-weighted k-means (Lloyd iterations).
+            for (0..IQ4_KMEANS_ITERATIONS) |_| {
+                var sums = [_]f32{0} ** 16;
+                var mass = [_]f32{0} ** 16;
+                for (weights, importance) |w, imp| {
+                    const c = nearestCenter(&centers, w);
+                    const weight = 0.1 + imp;
+                    sums[c] += weight * w;
+                    mass[c] += weight;
+                }
+                for (0..16) |c| {
+                    if (mass[c] > 0) centers[c] = sums[c] / mass[c];
+                }
+            }
+
+            // Store the codebook at f16 precision and assign against the stored
+            // values so encoding and decoding agree exactly.
+            for (0..16) |c| {
+                block.cluster_centers[c] = @floatCast(centers[c]);
+                centers[c] = @floatCast(block.cluster_centers[c]);
+            }
+
+            for (weights, 0..) |w, i| {
+                const idx = nearestCenter(&centers, w);
+                block.qs[i / 2] |= idx << @as(u3, if (i % 2 == 0) 0 else 4);
+                block.cluster_assignments[i / 4] |= (idx >> 2) << @as(u3, @intCast((i % 4) * 2));
+            }
+        }
+
+        return result;
     }
 
     fn dequantizeIQ4(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
-        // Implementation for 4-bit IQ dequantization with cluster lookup
-        _ = data;
-        return try self.createDefaultTensor(shape);
-    }
+        var result = try Tensor(f32).init(self.allocator, shape);
+        errdefer result.deinit();
+        const total = elementCount(shape);
+        const num_blocks = @min(data.len / BlockIQ4NL.size(), (total + QK_IQ - 1) / QK_IQ);
 
-    fn createDefaultTensor(self: Self, shape: []const usize) !Tensor(f32) {
-        const total_elements = blk: {
-            var total: usize = 1;
-            for (shape) |dim| total *= dim;
-            break :blk total;
-        };
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockIQ4NL, data, block_idx);
+            const start = block_idx * QK_IQ;
+            const n = @min(QK_IQ, total - start);
 
-        const result_data = try self.allocator.alloc(f32, total_elements);
-        @memset(result_data, 0);
-        return Tensor(f32){ .data = result_data, .shape = shape };
+            for (0..n) |i| {
+                const idx = (block.qs[i / 2] >> @as(u3, if (i % 2 == 0) 0 else 4)) & 0x0F;
+                result.data[start + i] = @floatCast(block.cluster_centers[idx]);
+            }
+        }
+
+        return result;
     }
 
     /// Get compression ratio for IQ type

@@ -88,75 +88,136 @@ pub const KQuantizer = struct {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Shared helpers
+    // ------------------------------------------------------------------
+
+    /// Number of f32 elements described by `shape`.
+    fn elementCount(shape: []const usize) usize {
+        var total: usize = 1;
+        for (shape) |dim| total *= dim;
+        return total;
+    }
+
+    /// Reinterpret block `index` of a quantized byte buffer as a block struct.
+    fn blockAt(comptime Block: type, data: anytype, index: usize) if (@typeInfo(@TypeOf(data)).pointer.is_const) *const Block else *Block {
+        const ptr = data.ptr + index * @sizeOf(Block);
+        return @ptrCast(@alignCast(ptr));
+    }
+
+    /// Sub-blocks per Q4_K/Q5_K super-block (8 x 32 weights).
+    const SUB_BLOCKS: usize = 8;
+    const SUB_SIZE: usize = QK_K / SUB_BLOCKS;
+
+    /// Pack eight 6-bit scales and eight 6-bit mins into 12 bytes, using the
+    /// same layout as llama.cpp's `get_scale_min_k4`:
+    ///   bytes 0-3:  scale[0..4] (low 6 bits), high 2 bits of scale[4..8]
+    ///   bytes 4-7:  min[0..4]   (low 6 bits), high 2 bits of min[4..8]
+    ///   bytes 8-11: low 4 bits of scale[4..8] | low 4 bits of min[4..8] << 4
+    fn packScalesMins(out: *[K_SCALE_SIZE]u8, scales: [SUB_BLOCKS]u8, mins: [SUB_BLOCKS]u8) void {
+        @memset(out, 0);
+        for (0..4) |j| {
+            out[j] = scales[j] & 63;
+            out[j + 4] = mins[j] & 63;
+        }
+        for (4..8) |j| {
+            out[j + 4] = (scales[j] & 0x0F) | ((mins[j] & 0x0F) << 4);
+            out[j - 4] |= (scales[j] >> 4) << 6;
+            out[j] |= (mins[j] >> 4) << 6;
+        }
+    }
+
+    /// Inverse of `packScalesMins` for sub-block `j`.
+    fn scaleMin(packed_scales: *const [K_SCALE_SIZE]u8, j: usize) struct { scale: u8, min: u8 } {
+        if (j < 4) {
+            return .{ .scale = packed_scales[j] & 63, .min = packed_scales[j + 4] & 63 };
+        }
+        return .{
+            .scale = (packed_scales[j + 4] & 0x0F) | ((packed_scales[j - 4] >> 6) << 4),
+            .min = (packed_scales[j + 4] >> 4) | ((packed_scales[j] >> 6) << 4),
+        };
+    }
+
+    /// Shared "scale + min" encoder for Q4_K and Q5_K.
+    ///
+    /// Each 32-weight sub-block j is approximated as
+    ///     x ≈ d * scale_j * q - dmin * min_j,      q in [0, max_q]
+    /// where scale_j and min_j are 6-bit integers and d, dmin are f16 super-block
+    /// factors. This two-level scheme (a few bits per sub-block, one float per
+    /// super-block) is what makes K-quants cheap: 12 bytes of scales cover 256
+    /// weights.
+    fn quantizeScaleMin(
+        weights: []const f32,
+        comptime max_q: u8,
+        d_out: *f16,
+        dmin_out: *f16,
+        scales_out: *[K_SCALE_SIZE]u8,
+        q_out: *[QK_K]u8,
+    ) void {
+        var sub_scale = [_]f32{0} ** SUB_BLOCKS;
+        var sub_min = [_]f32{0} ** SUB_BLOCKS; // stored as a positive offset
+        for (0..SUB_BLOCKS) |j| {
+            const start = j * SUB_SIZE;
+            if (start >= weights.len) break;
+            const sub = weights[start..@min(start + SUB_SIZE, weights.len)];
+            var lo: f32 = 0; // the offset is never positive, as in llama.cpp
+            var hi: f32 = -std.math.inf(f32);
+            for (sub) |w| {
+                lo = @min(lo, w);
+                hi = @max(hi, w);
+            }
+            sub_scale[j] = (hi - lo) / @as(f32, @floatFromInt(max_q));
+            sub_min[j] = -lo;
+        }
+
+        var max_scale: f32 = 0;
+        var max_min: f32 = 0;
+        for (0..SUB_BLOCKS) |j| {
+            max_scale = @max(max_scale, sub_scale[j]);
+            max_min = @max(max_min, sub_min[j]);
+        }
+        d_out.* = @floatCast(max_scale / 63.0);
+        dmin_out.* = @floatCast(max_min / 63.0);
+        const d: f32 = @floatCast(d_out.*);
+        const dmin: f32 = @floatCast(dmin_out.*);
+
+        var q_scales: [SUB_BLOCKS]u8 = undefined;
+        var q_mins: [SUB_BLOCKS]u8 = undefined;
+        for (0..SUB_BLOCKS) |j| {
+            q_scales[j] = if (d > 0) @intFromFloat(@min(63.0, @ceil(sub_scale[j] / d))) else 0;
+            q_mins[j] = if (dmin > 0) @intFromFloat(@min(63.0, @round(sub_min[j] / dmin))) else 0;
+        }
+        packScalesMins(scales_out, q_scales, q_mins);
+
+        @memset(q_out, 0);
+        for (weights, 0..) |w, i| {
+            const j = i / SUB_SIZE;
+            const step = d * @as(f32, @floatFromInt(q_scales[j]));
+            const offset = dmin * @as(f32, @floatFromInt(q_mins[j]));
+            if (step <= 0) continue;
+            const q = @round((w + offset) / step);
+            q_out[i] = @intFromFloat(std.math.clamp(q, 0.0, @as(f32, @floatFromInt(max_q))));
+        }
+    }
+
     /// Q4_K quantization - 4.5 bits per weight with sub-block scaling
     fn quantizeQ4K(self: Self, tensor: Tensor(f32)) ![]u8 {
         const num_blocks = (tensor.data.len + QK_K - 1) / QK_K;
-        const output_size = num_blocks * BlockQ4K.size();
-        const result = try self.allocator.alloc(u8, output_size);
+        const result = try self.allocator.alloc(u8, num_blocks * BlockQ4K.size());
+        errdefer self.allocator.free(result);
+        @memset(result, 0);
 
-        var block_idx: usize = 0;
-        var data_idx: usize = 0;
+        var q: [QK_K]u8 = undefined;
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockQ4K, result, block_idx);
+            const start = block_idx * QK_K;
+            const weights = tensor.data[start..@min(start + QK_K, tensor.data.len)];
+            quantizeScaleMin(weights, 15, &block.d, &block.dmin, &block.scales, &q);
 
-        while (block_idx < num_blocks) : (block_idx += 1) {
-            const block_ptr = @as(*BlockQ4K, @ptrCast(@alignCast(result.ptr + block_idx * BlockQ4K.size())));
-            const remaining = @min(QK_K, tensor.data.len - data_idx);
-
-            // Find min/max for this block
-            var min_val: f32 = std.math.inf(f32);
-            var max_val: f32 = -std.math.inf(f32);
-
-            for (0..remaining) |i| {
-                const val = tensor.data[data_idx + i];
-                min_val = @min(min_val, val);
-                max_val = @max(max_val, val);
+            // Two 4-bit values per byte.
+            for (0..weights.len) |i| {
+                block.qs[i / 2] |= q[i] << @as(u3, if (i % 2 == 0) 0 else 4);
             }
-
-            // Calculate scale factors with improved precision
-            const scale = (max_val - min_val) / 15.0; // 4-bit range: 0-15
-            const inv_scale = if (scale > 0) 1.0 / scale else 0.0;
-
-            block_ptr.d = @as(f16, @floatCast(scale));
-            block_ptr.dmin = @as(f16, @floatCast(min_val));
-
-            // Quantize sub-blocks with local scaling
-            for (0..K_SCALE_SIZE) |scale_idx| {
-                const sub_start = (scale_idx * QK_K) / K_SCALE_SIZE;
-                const sub_end = @min(((scale_idx + 1) * QK_K) / K_SCALE_SIZE, remaining);
-
-                // Find local min/max for sub-block
-                var local_min: f32 = std.math.inf(f32);
-                var local_max: f32 = -std.math.inf(f32);
-
-                for (sub_start..sub_end) |i| {
-                    if (data_idx + i < tensor.data.len) {
-                        const val = tensor.data[data_idx + i];
-                        local_min = @min(local_min, val);
-                        local_max = @max(local_max, val);
-                    }
-                }
-
-                // Local scale factor
-                const local_scale = (local_max - local_min) / 15.0;
-                const quantized_scale = @min(255, @as(u32, @intFromFloat(@max(0, local_scale * 255.0))));
-                block_ptr.scales[scale_idx] = @as(u8, @intCast(quantized_scale));
-            }
-
-            // Quantize values with 4-bit precision
-            for (0..remaining) |i| {
-                if (i % 2 == 0) {
-                    // Lower 4 bits
-                    const normalized = (tensor.data[data_idx + i] - min_val) * inv_scale;
-                    const quantized = @min(15, @as(u8, @intFromFloat(@max(0, normalized + 0.5))));
-                    block_ptr.qs[i / 2] = quantized;
-                } else {
-                    // Upper 4 bits
-                    const normalized = (tensor.data[data_idx + i] - min_val) * inv_scale;
-                    const quantized = @min(15, @as(u8, @intFromFloat(@max(0, normalized + 0.5))));
-                    block_ptr.qs[i / 2] |= quantized << 4;
-                }
-            }
-
-            data_idx += remaining;
         }
 
         return result;
@@ -165,160 +226,79 @@ pub const KQuantizer = struct {
     /// Q5_K quantization - 5.5 bits per weight with high bit separation
     fn quantizeQ5K(self: Self, tensor: Tensor(f32)) ![]u8 {
         const num_blocks = (tensor.data.len + QK_K - 1) / QK_K;
-        const output_size = num_blocks * BlockQ5K.size();
-        const result = try self.allocator.alloc(u8, output_size);
+        const result = try self.allocator.alloc(u8, num_blocks * BlockQ5K.size());
+        errdefer self.allocator.free(result);
+        @memset(result, 0);
 
-        var block_idx: usize = 0;
-        var data_idx: usize = 0;
+        var q: [QK_K]u8 = undefined;
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockQ5K, result, block_idx);
+            const start = block_idx * QK_K;
+            const weights = tensor.data[start..@min(start + QK_K, tensor.data.len)];
+            quantizeScaleMin(weights, 31, &block.d, &block.dmin, &block.scales, &q);
 
-        while (block_idx < num_blocks) : (block_idx += 1) {
-            const block_ptr = @as(*BlockQ5K, @ptrCast(@alignCast(result.ptr + block_idx * BlockQ5K.size())));
-            const remaining = @min(QK_K, tensor.data.len - data_idx);
-
-            // Find min/max for this block
-            var min_val: f32 = std.math.inf(f32);
-            var max_val: f32 = -std.math.inf(f32);
-
-            for (0..remaining) |i| {
-                const val = tensor.data[data_idx + i];
-                min_val = @min(min_val, val);
-                max_val = @max(max_val, val);
+            // Low 4 bits in `qs` (two per byte), the 5th bit in the `qh` bitmap.
+            for (0..weights.len) |i| {
+                block.qs[i / 2] |= (q[i] & 0x0F) << @as(u3, if (i % 2 == 0) 0 else 4);
+                block.qh[i / 8] |= (q[i] >> 4) << @as(u3, @intCast(i % 8));
             }
-
-            // 5-bit quantization: 0-31 range
-            const scale = (max_val - min_val) / 31.0;
-            const inv_scale = if (scale > 0) 1.0 / scale else 0.0;
-
-            block_ptr.d = @as(f16, @floatCast(scale));
-            block_ptr.dmin = @as(f16, @floatCast(min_val));
-
-            // Initialize high bit array
-            @memset(block_ptr.qh[0..], 0);
-
-            // Calculate sub-block scales
-            for (0..K_SCALE_SIZE) |scale_idx| {
-                const sub_start = (scale_idx * QK_K) / K_SCALE_SIZE;
-                const sub_end = @min(((scale_idx + 1) * QK_K) / K_SCALE_SIZE, remaining);
-
-                var local_min: f32 = std.math.inf(f32);
-                var local_max: f32 = -std.math.inf(f32);
-
-                for (sub_start..sub_end) |i| {
-                    if (data_idx + i < tensor.data.len) {
-                        const val = tensor.data[data_idx + i];
-                        local_min = @min(local_min, val);
-                        local_max = @max(local_max, val);
-                    }
-                }
-
-                const local_scale = (local_max - local_min) / 31.0;
-                const quantized_scale = @min(255, @as(u32, @intFromFloat(@max(0, local_scale * 255.0))));
-                block_ptr.scales[scale_idx] = @as(u8, @intCast(quantized_scale));
-            }
-
-            // Quantize with 5-bit precision
-            for (0..remaining) |i| {
-                const normalized = (tensor.data[data_idx + i] - min_val) * inv_scale;
-                const quantized = @min(31, @as(u8, @intFromFloat(@max(0, normalized + 0.5))));
-
-                // Store lower 4 bits
-                if (i % 2 == 0) {
-                    block_ptr.qs[i / 2] = quantized & 0x0F;
-                } else {
-                    block_ptr.qs[i / 2] |= (quantized & 0x0F) << 4;
-                }
-
-                // Store high bit separately
-                const high_bit = (quantized >> 4) & 1;
-                const bit_idx = i;
-                const byte_idx = bit_idx / 8;
-                const bit_pos = bit_idx % 8;
-
-                if (byte_idx < block_ptr.qh.len) {
-                    block_ptr.qh[byte_idx] |= @as(u8, @intCast(high_bit)) << @as(u3, @intCast(bit_pos));
-                }
-            }
-
-            data_idx += remaining;
         }
 
         return result;
     }
 
     /// Q6_K quantization - 6.5 bits per weight for higher precision
+    ///
+    /// Q6_K is symmetric: each 16-weight sub-block j has a signed 8-bit scale
+    /// and every weight is stored as q in [0, 63] with
+    ///     x ≈ d * scale_j * (q - 32)
+    /// q - 32 spans [-32, 31], one more step on the negative side. As in
+    /// llama.cpp, the scale takes the opposite sign of the sub-block's
+    /// largest-magnitude weight, so that weight lands exactly on -32 and the
+    /// extra step is never wasted.
     fn quantizeQ6K(self: Self, tensor: Tensor(f32)) ![]u8 {
         const num_blocks = (tensor.data.len + QK_K - 1) / QK_K;
-        const output_size = num_blocks * BlockQ6K.size();
-        const result = try self.allocator.alloc(u8, output_size);
+        const result = try self.allocator.alloc(u8, num_blocks * BlockQ6K.size());
+        errdefer self.allocator.free(result);
+        @memset(result, 0);
 
-        var block_idx: usize = 0;
-        var data_idx: usize = 0;
+        const n_sub = QK_K / 16;
+        for (0..num_blocks) |block_idx| {
+            const block = blockAt(BlockQ6K, result, block_idx);
+            const start = block_idx * QK_K;
+            const weights = tensor.data[start..@min(start + QK_K, tensor.data.len)];
 
-        while (block_idx < num_blocks) : (block_idx += 1) {
-            const block_ptr = @as(*BlockQ6K, @ptrCast(@alignCast(result.ptr + block_idx * BlockQ6K.size())));
-            const remaining = @min(QK_K, tensor.data.len - data_idx);
+            // Signed per-sub-block scale: the largest-magnitude weight maps to -32.
+            var sub_scale = [_]f32{0} ** n_sub;
+            var max_scale: f32 = 0;
+            for (0..n_sub) |j| {
+                const s = j * 16;
+                if (s >= weights.len) break;
+                var extreme: f32 = 0;
+                for (weights[s..@min(s + 16, weights.len)]) |w| {
+                    if (@abs(w) > @abs(extreme)) extreme = w;
+                }
+                sub_scale[j] = -extreme / 32.0;
+                max_scale = @max(max_scale, @abs(sub_scale[j]));
+            }
+            block.d = @floatCast(max_scale / 127.0);
+            const d: f32 = @floatCast(block.d);
 
-            // Find min/max for global scaling
-            var min_val: f32 = std.math.inf(f32);
-            var max_val: f32 = -std.math.inf(f32);
-
-            for (0..remaining) |i| {
-                const val = tensor.data[data_idx + i];
-                min_val = @min(min_val, val);
-                max_val = @max(max_val, val);
+            for (0..n_sub) |j| {
+                const magnitude = if (d > 0) @min(127.0, @round(@abs(sub_scale[j]) / d)) else 0.0;
+                const signed = if (sub_scale[j] < 0) -magnitude else magnitude;
+                block.scales[j] = @intFromFloat(signed);
             }
 
-            // 6-bit quantization: 0-63 range
-            const scale = (max_val - min_val) / 63.0;
-            const inv_scale = if (scale > 0) 1.0 / scale else 0.0;
-
-            block_ptr.d = @as(f16, @floatCast(scale));
-
-            // Calculate sub-block scales (16 elements per scale)
-            for (0..QK_K / 16) |scale_idx| {
-                const sub_start = scale_idx * 16;
-                const sub_end = @min(sub_start + 16, remaining);
-
-                var local_sum: f32 = 0;
-                for (sub_start..sub_end) |i| {
-                    if (data_idx + i < tensor.data.len) {
-                        local_sum += @abs(tensor.data[data_idx + i]);
-                    }
-                }
-
-                const avg_magnitude = local_sum / 16.0;
-                const scale_factor = avg_magnitude * inv_scale;
-                const quantized_scale = @max(-128, @min(127, @as(i8, @intFromFloat(scale_factor * 127.0))));
-                block_ptr.scales[scale_idx] = quantized_scale;
+            for (weights, 0..) |w, i| {
+                const step = d * @as(f32, @floatFromInt(block.scales[i / 16]));
+                const q: u8 = if (step != 0)
+                    @intFromFloat(std.math.clamp(@round(w / step) + 32.0, 0.0, 63.0))
+                else
+                    32;
+                block.ql[i / 2] |= (q & 0x0F) << @as(u3, if (i % 2 == 0) 0 else 4);
+                block.qh[i / 4] |= (q >> 4) << @as(u3, @intCast((i % 4) * 2));
             }
-
-            // Initialize arrays
-            @memset(block_ptr.ql[0..], 0);
-            @memset(block_ptr.qh[0..], 0);
-
-            // Quantize with 6-bit precision
-            for (0..remaining) |i| {
-                const normalized = (tensor.data[data_idx + i] - min_val) * inv_scale;
-                const quantized = @min(63, @as(u8, @intFromFloat(@max(0, normalized + 0.5))));
-
-                // Store lower 4 bits
-                if (i % 2 == 0) {
-                    block_ptr.ql[i / 2] = quantized & 0x0F;
-                } else {
-                    block_ptr.ql[i / 2] |= (quantized & 0x0F) << 4;
-                }
-
-                // Store upper 2 bits (packed 4 per byte)
-                const upper_bits = (quantized >> 4) & 0x03;
-                const packed_idx = i / 4;
-                const bit_offset = (i % 4) * 2;
-
-                if (packed_idx < block_ptr.qh.len) {
-                    block_ptr.qh[packed_idx] |= upper_bits << @as(u3, @intCast(bit_offset));
-                }
-            }
-
-            data_idx += remaining;
         }
 
         return result;
@@ -326,41 +306,22 @@ pub const KQuantizer = struct {
 
     /// Dequantize Q4_K format back to f32
     fn dequantizeQ4K(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
-        const total_elements = blk: {
-            var total: usize = 1;
-            for (shape) |dim| total *= dim;
-            break :blk total;
-        };
-
-        const result_data = try self.allocator.alloc(f32, total_elements);
-        const result = Tensor(f32){ .data = result_data, .shape = shape };
-
-        const num_blocks = data.len / BlockQ4K.size();
-        var output_idx: usize = 0;
+        var result = try Tensor(f32).init(self.allocator, shape);
+        errdefer result.deinit();
+        const total = elementCount(shape);
+        const num_blocks = @min(data.len / BlockQ4K.size(), (total + QK_K - 1) / QK_K);
 
         for (0..num_blocks) |block_idx| {
-            const block_ptr = @as(*const BlockQ4K, @ptrCast(@alignCast(data.ptr + block_idx * BlockQ4K.size())));
-            const scale = @as(f32, @floatCast(block_ptr.d));
-            const min_val = @as(f32, @floatCast(block_ptr.dmin));
+            const block = blockAt(BlockQ4K, data, block_idx);
+            const d: f32 = @floatCast(block.d);
+            const dmin: f32 = @floatCast(block.dmin);
+            const start = block_idx * QK_K;
 
-            // Dequantize each value in the block
-            for (0..QK_K) |i| {
-                if (output_idx >= total_elements) break;
-
-                // Extract quantized value
-                const quantized = if (i % 2 == 0)
-                    block_ptr.qs[i / 2] & 0x0F
-                else
-                    (block_ptr.qs[i / 2] >> 4) & 0x0F;
-
-                // Get local scale factor
-                const scale_idx = (i * K_SCALE_SIZE) / QK_K;
-                const local_scale = @as(f32, @floatFromInt(block_ptr.scales[scale_idx])) / 255.0;
-
-                // Dequantize to f32
-                const dequantized = min_val + (@as(f32, @floatFromInt(quantized)) * scale * local_scale);
-                result_data[output_idx] = dequantized;
-                output_idx += 1;
+            for (0..@min(QK_K, total - start)) |i| {
+                const sm = scaleMin(&block.scales, i / SUB_SIZE);
+                const q = (block.qs[i / 2] >> @as(u3, if (i % 2 == 0) 0 else 4)) & 0x0F;
+                result.data[start + i] = d * @as(f32, @floatFromInt(sm.scale)) * @as(f32, @floatFromInt(q)) -
+                    dmin * @as(f32, @floatFromInt(sm.min));
             }
         }
 
@@ -369,51 +330,24 @@ pub const KQuantizer = struct {
 
     /// Dequantize Q5_K format back to f32
     fn dequantizeQ5K(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
-        const total_elements = blk: {
-            var total: usize = 1;
-            for (shape) |dim| total *= dim;
-            break :blk total;
-        };
-
-        const result_data = try self.allocator.alloc(f32, total_elements);
-        const result = Tensor(f32){ .data = result_data, .shape = shape };
-
-        const num_blocks = data.len / BlockQ5K.size();
-        var output_idx: usize = 0;
+        var result = try Tensor(f32).init(self.allocator, shape);
+        errdefer result.deinit();
+        const total = elementCount(shape);
+        const num_blocks = @min(data.len / BlockQ5K.size(), (total + QK_K - 1) / QK_K);
 
         for (0..num_blocks) |block_idx| {
-            const block_ptr = @as(*const BlockQ5K, @ptrCast(@alignCast(data.ptr + block_idx * BlockQ5K.size())));
-            const scale = @as(f32, @floatCast(block_ptr.d));
-            const min_val = @as(f32, @floatCast(block_ptr.dmin));
+            const block = blockAt(BlockQ5K, data, block_idx);
+            const d: f32 = @floatCast(block.d);
+            const dmin: f32 = @floatCast(block.dmin);
+            const start = block_idx * QK_K;
 
-            for (0..QK_K) |i| {
-                if (output_idx >= total_elements) break;
-
-                // Extract lower 4 bits
-                const low_bits = if (i % 2 == 0)
-                    block_ptr.qs[i / 2] & 0x0F
-                else
-                    (block_ptr.qs[i / 2] >> 4) & 0x0F;
-
-                // Extract high bit
-                const byte_idx = i / 8;
-                const bit_pos = i % 8;
-                const high_bit = if (byte_idx < block_ptr.qh.len)
-                    (block_ptr.qh[byte_idx] >> @as(u3, @intCast(bit_pos))) & 1
-                else
-                    0;
-
-                // Reconstruct 5-bit value
-                const quantized = low_bits | (high_bit << 4);
-
-                // Get local scale
-                const scale_idx = (i * K_SCALE_SIZE) / QK_K;
-                const local_scale = @as(f32, @floatFromInt(block_ptr.scales[scale_idx])) / 255.0;
-
-                // Dequantize
-                const dequantized = min_val + (@as(f32, @floatFromInt(quantized)) * scale * local_scale);
-                result_data[output_idx] = dequantized;
-                output_idx += 1;
+            for (0..@min(QK_K, total - start)) |i| {
+                const sm = scaleMin(&block.scales, i / SUB_SIZE);
+                const low = (block.qs[i / 2] >> @as(u3, if (i % 2 == 0) 0 else 4)) & 0x0F;
+                const high = (block.qh[i / 8] >> @as(u3, @intCast(i % 8))) & 1;
+                const q = low | (high << 4);
+                result.data[start + i] = d * @as(f32, @floatFromInt(sm.scale)) * @as(f32, @floatFromInt(q)) -
+                    dmin * @as(f32, @floatFromInt(sm.min));
             }
         }
 
@@ -422,53 +356,21 @@ pub const KQuantizer = struct {
 
     /// Dequantize Q6_K format back to f32
     fn dequantizeQ6K(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
-        const total_elements = blk: {
-            var total: usize = 1;
-            for (shape) |dim| total *= dim;
-            break :blk total;
-        };
-
-        const result_data = try self.allocator.alloc(f32, total_elements);
-        const result = Tensor(f32){ .data = result_data, .shape = shape };
-
-        const num_blocks = data.len / BlockQ6K.size();
-        var output_idx: usize = 0;
+        var result = try Tensor(f32).init(self.allocator, shape);
+        errdefer result.deinit();
+        const total = elementCount(shape);
+        const num_blocks = @min(data.len / BlockQ6K.size(), (total + QK_K - 1) / QK_K);
 
         for (0..num_blocks) |block_idx| {
-            const block_ptr = @as(*const BlockQ6K, @ptrCast(@alignCast(data.ptr + block_idx * BlockQ6K.size())));
-            const scale = @as(f32, @floatCast(block_ptr.d));
+            const block = blockAt(BlockQ6K, data, block_idx);
+            const d: f32 = @floatCast(block.d);
+            const start = block_idx * QK_K;
 
-            for (0..QK_K) |i| {
-                if (output_idx >= total_elements) break;
-
-                // Extract lower 4 bits
-                const low_bits = if (i % 2 == 0)
-                    block_ptr.ql[i / 2] & 0x0F
-                else
-                    (block_ptr.ql[i / 2] >> 4) & 0x0F;
-
-                // Extract upper 2 bits
-                const packed_idx = i / 4;
-                const bit_offset = (i % 4) * 2;
-                const upper_bits = if (packed_idx < block_ptr.qh.len)
-                    (block_ptr.qh[packed_idx] >> @as(u3, @intCast(bit_offset))) & 0x03
-                else
-                    0;
-
-                // Reconstruct 6-bit value
-                const quantized = low_bits | (upper_bits << 4);
-
-                // Get local scale (16 elements per scale)
-                const scale_idx = i / 16;
-                const local_scale = if (scale_idx < block_ptr.scales.len)
-                    @as(f32, @floatFromInt(block_ptr.scales[scale_idx])) / 127.0
-                else
-                    1.0;
-
-                // Dequantize
-                const dequantized = @as(f32, @floatFromInt(quantized)) * scale * local_scale;
-                result_data[output_idx] = dequantized;
-                output_idx += 1;
+            for (0..@min(QK_K, total - start)) |i| {
+                const low = (block.ql[i / 2] >> @as(u3, if (i % 2 == 0) 0 else 4)) & 0x0F;
+                const high = (block.qh[i / 4] >> @as(u3, @intCast((i % 4) * 2))) & 0x03;
+                const q: i32 = @as(i32, low | (high << 4)) - 32;
+                result.data[start + i] = d * @as(f32, @floatFromInt(block.scales[i / 16])) * @as(f32, @floatFromInt(q));
             }
         }
 
