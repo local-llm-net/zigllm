@@ -149,4 +149,97 @@ pub fn build(b: *std.Build) void {
         const t = b.addTest(.{ .name = layer.step, .root_module = zigllm, .filters = &.{layer.prefix} });
         b.step(layer.step, layer.desc).dependOn(&b.addRunArtifact(t).step);
     }
+
+    addCourse(b, target, optimize, zigllm);
+}
+
+/// The "Build an LLM in Zig" course in course/ (see course/README.md).
+///
+/// - `zig build course-lesson-N` runs lesson N's tests against your code in
+///   course/exercises/lessonNN.zig. They fail until you fill in the stubs.
+/// - `zig build course-generate` runs the lesson 6 program: your greedy
+///   decoding loop driving a tiny LLaMAModel to generate text.
+/// - `zig build course-solutions` runs the same tests and program against the
+///   reference answers in course/solutions/. CI runs it so the course stays
+///   in step with the library.
+///
+/// None of this is part of `zig build test`, so the stubs never turn it red.
+fn addCourse(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, zigllm: *std.Build.Module) void {
+    const toy_model = b.createModule(.{
+        .root_source_file = b.path("course/toy_model.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "zigllm", .module = zigllm }},
+    });
+    const solutions_step = b.step("course-solutions", "Run every course test against the reference solutions");
+
+    // `zig build course-inspect-gguf -- model.gguf` (lesson 5 and 6). CI only
+    // compiles it, as part of course-solutions: it needs a model file to run.
+    const inspect = b.addExecutable(.{
+        .name = "course-inspect-gguf",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("course/inspect_gguf.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "zigllm", .module = zigllm }},
+        }),
+    });
+    const run_inspect = b.addRunArtifact(inspect);
+    if (b.args) |args| run_inspect.addArgs(args);
+    b.step("course-inspect-gguf", "Course: print a summary of a GGUF file (pass its path after --)").dependOn(&run_inspect.step);
+    solutions_step.dependOn(&inspect.step);
+
+    const lessons = [_][]const u8{ "lesson01", "lesson02", "lesson03", "lesson04", "lesson05", "lesson06" };
+    for (lessons, 1..) |lesson, n| {
+        for ([_][]const u8{ "exercises", "solutions" }) |dir| {
+            const answers = b.createModule(.{
+                .root_source_file = b.path(b.fmt("course/{s}/{s}.zig", .{ dir, lesson })),
+                .target = target,
+                .optimize = optimize,
+                .imports = &.{.{ .name = "zigllm", .module = zigllm }},
+            });
+            const t = b.addTest(.{
+                .name = b.fmt("course-{s}-{s}", .{ lesson, dir }),
+                .root_module = b.createModule(.{
+                    .root_source_file = b.path(b.fmt("course/exercises/{s}_test.zig", .{lesson})),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{
+                        .{ .name = "zigllm", .module = zigllm },
+                        .{ .name = "lesson", .module = answers },
+                        .{ .name = "toy_model", .module = toy_model },
+                    },
+                }),
+            });
+            const run = b.addRunArtifact(t);
+            if (std.mem.eql(u8, dir, "exercises")) {
+                b.step(b.fmt("course-lesson-{d}", .{n}), b.fmt("Course: check your lesson {d} exercises", .{n})).dependOn(&run.step);
+            } else {
+                solutions_step.dependOn(&run.step);
+            }
+
+            if (n == lessons.len) {
+                // Lesson 6 ends by generating text with your decoding loop.
+                const generate = b.addExecutable(.{
+                    .name = b.fmt("course-generate-{s}", .{dir}),
+                    .root_module = b.createModule(.{
+                        .root_source_file = b.path("course/generate.zig"),
+                        .target = target,
+                        .optimize = optimize,
+                        .imports = &.{
+                            .{ .name = "zigllm", .module = zigllm },
+                            .{ .name = "lesson", .module = answers },
+                            .{ .name = "toy_model", .module = toy_model },
+                        },
+                    }),
+                });
+                const run_generate = b.addRunArtifact(generate);
+                if (std.mem.eql(u8, dir, "exercises")) {
+                    b.step("course-generate", "Course: generate text with your lesson 6 code").dependOn(&run_generate.step);
+                } else {
+                    solutions_step.dependOn(&run_generate.step);
+                }
+            }
+        }
+    }
 }
