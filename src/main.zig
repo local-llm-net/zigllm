@@ -171,7 +171,7 @@ pub fn main() !void {
 
     try stdout.print("\n📖 Next Steps:\n", .{});
     try stdout.print("   - Run 'zig build test' for comprehensive tests\n", .{});
-    try stdout.print("   - Run 'zig build run-examples' for learning examples\n", .{});
+    try stdout.print("   - Run 'zig build examples' for learning examples\n", .{});
     try stdout.print("   - Check docs/ for educational materials\n", .{});
 }
 
