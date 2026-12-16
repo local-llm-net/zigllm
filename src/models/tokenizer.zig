@@ -132,13 +132,26 @@ pub const Vocabulary = struct {
         // Create token piece
         const token_piece = TokenPiece.init(owned_piece, score, id, is_special);
 
-        // Ensure vector is large enough
+        // Ensure vector is large enough. IDs may be added out of order, so any
+        // slots skipped over are filled with an empty placeholder piece (which
+        // owns no memory) rather than left undefined.
         if (id >= self.id_to_piece.items.len) {
+            const old_len = self.id_to_piece.items.len;
             try self.id_to_piece.resize(self.allocator, id + 1);
+            for (self.id_to_piece.items[old_len..]) |*slot| {
+                slot.* = TokenPiece.init(&.{}, 0.0, 0, false);
+            }
         }
 
-        // Add to both maps
+        // Add to both maps, replacing any token previously stored under this ID
         try self.piece_to_id.put(owned_piece, id);
+        const previous = self.id_to_piece.items[id];
+        if (previous.piece.len > 0) {
+            if (self.piece_to_id.get(previous.piece)) |prev_id| {
+                if (prev_id == id and !std.mem.eql(u8, previous.piece, owned_piece)) _ = self.piece_to_id.remove(previous.piece);
+            }
+            self.allocator.free(previous.piece);
+        }
         self.id_to_piece.items[id] = token_piece;
     }
 
@@ -150,7 +163,9 @@ pub const Vocabulary = struct {
     /// Get token piece from ID
     pub fn getTokenPiece(self: Vocabulary, id: TokenId) ?TokenPiece {
         if (id >= self.id_to_piece.items.len) return null;
-        return self.id_to_piece.items[id];
+        const piece = self.id_to_piece.items[id];
+        if (piece.piece.len == 0) return null; // unused placeholder slot
+        return piece;
     }
 
     /// Check if token exists in vocabulary

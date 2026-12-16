@@ -273,12 +273,8 @@ pub const ModelConfig = struct {
 
     /// Validate configuration for common issues
     pub fn validate(self: ModelConfig) !void {
-        // Check dimension compatibility
-        if (self.d_model % self.num_heads != 0) {
-            return error.IncompatibleHeadDimension;
-        }
-
-        // Check reasonable ranges
+        // Check reasonable ranges first: this also guarantees num_heads > 0
+        // before it is used as a divisor below.
         if (self.d_model < 64 or self.d_model > 32768) {
             return error.UnreasonableModelDimension;
         }
@@ -289,6 +285,11 @@ pub const ModelConfig = struct {
 
         if (self.num_heads < 1 or self.num_heads > 256) {
             return error.UnreasonableHeadCount;
+        }
+
+        // Check dimension compatibility
+        if (self.d_model % self.num_heads != 0) {
+            return error.IncompatibleHeadDimension;
         }
 
         if (self.vocab_size < 1000 or self.vocab_size > 1000000) {
