@@ -24,7 +24,7 @@ pub const TemplateType = enum {
 
     /// Get template type from string
     pub fn fromString(template_str: []const u8) ?TemplateType {
-        const templates = std.ComptimeStringMap(TemplateType, .{
+        const templates = std.StaticStringMap(TemplateType).initComptime(.{
             .{ "llama2", .Llama2 },
             .{ "code-llama", .CodeLlama },
             .{ "llama3", .Llama3 },
@@ -461,37 +461,42 @@ pub const ChatTemplateManager = struct {
 
     /// Auto-detect template from model name
     pub fn detectTemplate(model_name: []const u8) TemplateType {
-        const lower_name = std.ascii.lowerString(std.heap.page_allocator, model_name) catch model_name;
-        defer if (lower_name.ptr != model_name.ptr) std.heap.page_allocator.free(lower_name);
+        // Case-insensitive substring matching, no allocation needed
+        const contains = struct {
+            fn f(haystack: []const u8, needle: []const u8) bool {
+                return std.ascii.indexOfIgnoreCase(haystack, needle) != null;
+            }
+        }.f;
+        const name = model_name;
 
-        if (std.mem.indexOf(u8, lower_name, "llama-3") != null or
-            std.mem.indexOf(u8, lower_name, "llama3") != null)
+        if (contains(name, "llama-3") or
+            contains(name, "llama3"))
         {
             return .Llama3;
-        } else if (std.mem.indexOf(u8, lower_name, "code-llama") != null or
-            std.mem.indexOf(u8, lower_name, "codellama") != null)
+        } else if (contains(name, "code-llama") or
+            contains(name, "codellama"))
         {
             return .CodeLlama;
-        } else if (std.mem.indexOf(u8, lower_name, "llama-2") != null or
-            std.mem.indexOf(u8, lower_name, "llama2") != null or
-            std.mem.indexOf(u8, lower_name, "llama") != null)
+        } else if (contains(name, "llama-2") or
+            contains(name, "llama2") or
+            contains(name, "llama"))
         {
             return .Llama2;
-        } else if (std.mem.indexOf(u8, lower_name, "mistral") != null or
-            std.mem.indexOf(u8, lower_name, "mixtral") != null)
+        } else if (contains(name, "mistral") or
+            contains(name, "mixtral"))
         {
             return .Mistral;
-        } else if (std.mem.indexOf(u8, lower_name, "gpt-4") != null or
-            std.mem.indexOf(u8, lower_name, "gpt4") != null)
+        } else if (contains(name, "gpt-4") or
+            contains(name, "gpt4"))
         {
             return .GPT4;
-        } else if (std.mem.indexOf(u8, lower_name, "alpaca") != null) {
+        } else if (contains(name, "alpaca")) {
             return .Alpaca;
-        } else if (std.mem.indexOf(u8, lower_name, "vicuna") != null) {
+        } else if (contains(name, "vicuna")) {
             return .Vicuna;
-        } else if (std.mem.indexOf(u8, lower_name, "orca") != null) {
+        } else if (contains(name, "orca")) {
             return .Orca;
-        } else if (std.mem.indexOf(u8, lower_name, "claude") != null) {
+        } else if (contains(name, "claude")) {
             return .Claude;
         } else {
             return .ChatML; // Default to ChatML for unknown models
@@ -598,19 +603,19 @@ pub const ChatTemplateUtils = struct {
             estimated_tokens += estimateTokenCount(sys_msg.content);
         }
 
-        var i = conversation_messages.items.len;
-        while (i > 0) {
-            i -= 1;
-            const message = conversation_messages.items[i];
+        // `start_idx` is the oldest message that still fits
+        var start_idx = conversation_messages.items.len;
+        while (start_idx > 0) {
+            const message = conversation_messages.items[start_idx - 1];
             const message_tokens = estimateTokenCount(message.content);
 
             if (estimated_tokens + message_tokens > max_tokens) break;
 
             estimated_tokens += message_tokens;
+            start_idx -= 1;
         }
 
         // Add remaining messages in correct order
-        const start_idx = if (i == 0) 0 else i + 1;
         for (conversation_messages.items[start_idx..]) |message| {
             try result.append(allocator, message);
         }
