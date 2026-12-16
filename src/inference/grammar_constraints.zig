@@ -85,23 +85,27 @@ pub const CFGConstraint = struct {
     };
 
     /// Create simple grammar for structured text
+    /// The returned constraint owns its rule and terminal arrays; free them
+    /// with `deinit`.
     pub fn createSimple(allocator: Allocator) !CFGConstraint {
-        const rules = try allocator.alloc(GrammarRule, 3);
-
         // S -> "Hello" Name
         // Name -> "Alice" | "Bob" | "Charlie"
         // Simple greeting grammar
+        const rules = try allocator.alloc(GrammarRule, 2);
+        errdefer allocator.free(rules);
 
         const hello_parts = try allocator.alloc([]const u8, 2);
+        errdefer allocator.free(hello_parts);
         hello_parts[0] = "\"Hello\"";
         hello_parts[1] = "Name";
 
         const name_options = try allocator.alloc([]const u8, 3);
+        errdefer allocator.free(name_options);
         name_options[0] = "\"Alice\"";
         name_options[1] = "\"Bob\"";
         name_options[2] = "\"Charlie\"";
 
-        rules[0] = GrammarRule{ .left = "S", .right = &[_][]const u8{ hello_parts[0], hello_parts[1] } };
+        rules[0] = GrammarRule{ .left = "S", .right = hello_parts };
         rules[1] = GrammarRule{ .left = "Name", .right = name_options };
 
         const terminals = try allocator.alloc([]const u8, 4);
@@ -115,6 +119,13 @@ pub const CFGConstraint = struct {
             .start_symbol = "S",
             .terminals = terminals,
         };
+    }
+
+    /// Free the arrays allocated by `createSimple`.
+    pub fn deinit(self: CFGConstraint, allocator: Allocator) void {
+        for (self.rules) |rule| allocator.free(rule.right);
+        allocator.free(self.rules);
+        allocator.free(self.terminals);
     }
 };
 
@@ -260,7 +271,7 @@ pub const GrammarState = struct {
 /// Grammar-constrained sampler
 pub const GrammarConstrainedSampler = struct {
     allocator: Allocator,
-    rng: std.rand.DefaultPrng,
+    rng: std.Random.DefaultPrng,
 
     const Self = @This();
 
@@ -268,7 +279,7 @@ pub const GrammarConstrainedSampler = struct {
         const actual_seed = seed orelse @as(u64, @intCast(std.time.timestamp()));
         return Self{
             .allocator = allocator,
-            .rng = std.rand.DefaultPrng.init(actual_seed),
+            .rng = std.Random.DefaultPrng.init(actual_seed),
         };
     }
 

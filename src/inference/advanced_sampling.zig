@@ -40,10 +40,20 @@ pub const LocallyTypicalConfig = struct {
     entropy_threshold: f32, // Entropy threshold for locality
 };
 
+/// A probability distribution over the vocabulary, owned by the sampler's
+/// allocator. Internal scratch type: callers pass logits as a `Tensor(f32)`.
+const Probabilities = struct {
+    data: []f32,
+
+    fn deinit(self: Probabilities, allocator: Allocator) void {
+        allocator.free(self.data);
+    }
+};
+
 /// Advanced sampling engine
 pub const AdvancedSampler = struct {
     allocator: Allocator,
-    rng: std.rand.DefaultPrng,
+    rng: std.Random.DefaultPrng,
 
     const Self = @This();
 
@@ -51,7 +61,7 @@ pub const AdvancedSampler = struct {
         const actual_seed = seed orelse @as(u64, @intCast(std.time.timestamp()));
         return Self{
             .allocator = allocator,
-            .rng = std.rand.DefaultPrng.init(actual_seed),
+            .rng = std.Random.DefaultPrng.init(actual_seed),
         };
     }
 
@@ -232,6 +242,11 @@ pub const AdvancedSampler = struct {
         const sorted_indices = try self.argsortDescending(probs.data);
         defer self.allocator.free(sorted_indices);
 
+        // With fewer than three candidates there is no tail to cut.
+        if (sorted_indices.len < 3) {
+            return self.sampleFromIndices(probs, sorted_indices);
+        }
+
         // Calculate second derivatives to find the tail
         const second_derivatives = try self.allocator.alloc(f32, sorted_indices.len);
         defer self.allocator.free(second_derivatives);
@@ -338,7 +353,7 @@ pub const AdvancedSampler = struct {
         defer self.allocator.free(contrastive_scores);
 
         for (top_k_indices, 0..) |idx, i| {
-            const likelihood_score = std.math.log(probs.data[idx]);
+            const likelihood_score = @log(probs.data[idx]);
 
             // Pseudo-diversity: penalize tokens similar to recent high-probability tokens
             var diversity_penalty: f32 = 0.0;
@@ -370,7 +385,7 @@ pub const AdvancedSampler = struct {
     // Helper functions
 
     /// Convert logits to probabilities using softmax
-    fn softmax(self: *Self, logits: Tensor(f32)) !Tensor(f32) {
+    fn softmax(self: *Self, logits: Tensor(f32)) !Probabilities {
         const result_data = try self.allocator.alloc(f32, logits.data.len);
 
         // Find maximum for numerical stability
@@ -391,11 +406,11 @@ pub const AdvancedSampler = struct {
             val.* /= sum;
         }
 
-        return Tensor(f32){ .data = result_data, .shape = logits.shape };
+        return .{ .data = result_data };
     }
 
     /// Select top-k indices by probability
-    fn selectTopK(self: *Self, probs: Tensor(f32), k: u32) ![]u32 {
+    fn selectTopK(self: *Self, probs: Probabilities, k: u32) ![]u32 {
         const indices = try self.argsortDescending(probs.data);
         defer self.allocator.free(indices);
 
@@ -445,7 +460,7 @@ pub const AdvancedSampler = struct {
     }
 
     /// Sample from selected indices based on their probabilities
-    fn sampleFromIndices(self: *Self, probs: Tensor(f32), indices: []const u32) u32 {
+    fn sampleFromIndices(self: *Self, probs: Probabilities, indices: []const u32) u32 {
         // Calculate probability mass of selected tokens
         var total_mass: f32 = 0.0;
         for (indices) |idx| {
