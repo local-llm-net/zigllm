@@ -134,26 +134,19 @@ pub fn build(b: *std.Build) void {
     }
 
     // Per-layer steps for working through one layer at a time.
-    addLayerTest(b, target, optimize, "test-foundation", "Test foundation layer", "src/foundation/tensor.zig");
-    addLayerTest(b, target, optimize, "test-linear-algebra", "Test linear algebra layer", "src/linear_algebra/matrix_ops.zig");
-}
-
-fn addLayerTest(
-    b: *std.Build,
-    target: std.Build.ResolvedTarget,
-    optimize: std.builtin.OptimizeMode,
-    name: []const u8,
-    description: []const u8,
-    path: []const u8,
-) void {
-    const step = b.step(name, description);
-    const t = b.addTest(.{
-        .name = name,
-        .root_module = b.createModule(.{
-            .root_source_file = b.path(path),
-            .target = target,
-            .optimize = optimize,
-        }),
-    });
-    step.dependOn(&b.addRunArtifact(t).step);
+    // Each step runs the inline tests of one layer directory in src/, using a
+    // test-name filter on the library tests (names are prefixed with the
+    // file's path in the module, e.g. "linear_algebra.matrix_ops.test...").
+    const layers = [_]struct { step: []const u8, prefix: []const u8, desc: []const u8 }{
+        .{ .step = "test-foundation", .prefix = "foundation.", .desc = "Test layer 1: foundation (src/foundation/)" },
+        .{ .step = "test-linear-algebra", .prefix = "linear_algebra.", .desc = "Test layer 2: linear algebra (src/linear_algebra/)" },
+        .{ .step = "test-neural-primitives", .prefix = "neural_primitives.", .desc = "Test layer 3: neural primitives (src/neural_primitives/)" },
+        .{ .step = "test-transformers", .prefix = "transformers.", .desc = "Test layer 4: transformers (src/transformers/)" },
+        .{ .step = "test-models", .prefix = "models.", .desc = "Test layer 5: models (src/models/)" },
+        .{ .step = "test-inference", .prefix = "inference.", .desc = "Test layer 6: inference (src/inference/)" },
+    };
+    for (layers) |layer| {
+        const t = b.addTest(.{ .name = layer.step, .root_module = zigllm, .filters = &.{layer.prefix} });
+        b.step(layer.step, layer.desc).dependOn(&b.addRunArtifact(t).step);
+    }
 }

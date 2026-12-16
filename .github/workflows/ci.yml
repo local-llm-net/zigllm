@@ -37,6 +37,8 @@ jobs:
         run: zig build --summary all
       - name: zig build test
         run: zig build test --summary all
+      - name: zig build examples
+        run: zig build examples --summary all
 
   fmt:
     name: zig fmt --check
