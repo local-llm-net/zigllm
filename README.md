@@ -3,9 +3,10 @@
 **Learn how LLMs work by building one in Zig -- from tensors to text generation.**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Zig](https://img.shields.io/badge/Zig-0.14-f7a41d?logo=zig&logoColor=white)](https://ziglang.org/download/)
-[![Tests](https://img.shields.io/badge/tests-340%2B-blue)](#testing)
-[![Models](https://img.shields.io/badge/architectures-15-blueviolet)](#model-architectures)
+[![CI](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml/badge.svg)](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml)
+[![Zig](https://img.shields.io/badge/Zig-0.15.2-f7a41d?logo=zig&logoColor=white)](https://ziglang.org/download/#release-0.15.2)
+[![Tests](https://img.shields.io/badge/tests-368-blue)](#testing)
+[![Models](https://img.shields.io/badge/architectures-15%20(11%20build)-blueviolet)](#model-architectures)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/local-llm-net/zigllm/pulls)
 
 **[Website](https://zigllm.local-llm.net)** · **[Docs](https://docs.local-llm.net/zigllm/)** · **[GitHub](https://github.com/local-llm-net/zigllm)**
@@ -20,7 +21,7 @@ It is also a demonstration that Zig is a viable language for ML/AI workloads -- 
 
 - **Learn transformers by building one.** Progressive architecture takes you from raw tensor ops to full text generation. No magic -- every layer is explicit.
 - **Zig for ML/AI.** Comptime, SIMD intrinsics, and deterministic memory management make Zig uniquely suited for high-performance inference. This project proves it.
-- **Read real code, not slides.** 340+ tests serve as executable documentation. Each test demonstrates a concept and validates the math.
+- **Read real code, not slides.** 368 tests serve as executable documentation. Each test demonstrates a concept and validates the math.
 
 ## Quick Start
 
@@ -37,10 +38,10 @@ zig run -O ReleaseFast examples/benchmark_demo.zig  # Naive vs SIMD matmul bench
 
 ### Prerequisites
 
-- [Zig 0.14.x](https://ziglang.org/download/) (`build.zig` uses the Zig 0.14 build API; it does not configure on Zig 0.15 or 0.16)
+- [Zig 0.15.2](https://ziglang.org/download/#release-0.15.2). This exact version is pinned in `build.zig.zon` and CI. Zig 0.16 and later changed the standard library (`std.Io`), so they won't build this code yet.
 - A modern CPU (AVX/AVX2 recommended but not required)
 
-> **Build status:** the codebase is partway through a migration to the Zig 0.15 standard library, so the full `zig build test` step does not currently compile (checked with Zig 0.14.1, 0.15.2 and 0.16.0). `zig build test-foundation` and the standalone examples listed under [Examples](#examples) work on Zig 0.14.1. Help finishing the migration is welcome.
+> **Build status:** `zig build`, `zig build test` and `zig build examples` pass on Zig 0.15.2. [CI](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml) checks them on Linux x86_64 and macOS arm64. `src/models/{bert,gemma,mamba,starcoder}.zig` were written against modules that don't exist yet. They are not part of the build, so 11 of the 15 architectures below compile.
 
 ## Architecture
 
@@ -92,19 +93,19 @@ Supporting infrastructure (GGUF format, BLAS integration, CPU threading/NUMA) is
 
 ## Testing
 
-The repository contains 340+ test cases: about 100 inline in `src/` and about 250 more in [`tests/`](tests/).
+`zig build test` runs 368 tests: 117 inline in `src/` and 251 in [`tests/`](tests/). It also type-checks every non-generic declaration in the library.
 
 ```bash
-zig build test                    # Library tests reachable from src/main.zig
-zig build test-foundation         # Foundation layer only (6 tests, passes on Zig 0.14.1)
-zig build test-linear-algebra     # Linear algebra layer only
+zig build test                    # Everything: src/ and tests/
+zig build test-lib                # Inline tests in src/ only
+zig build test-files              # Files in tests/ only
+zig build test-foundation         # One layer at a time: test-foundation, test-linear-algebra,
+                                  # test-neural-primitives, test-transformers, test-models, test-inference
 ```
-
-See the build status note under [Prerequisites](#prerequisites): `zig build test` and `zig build test-linear-algebra` do not compile yet, and the files in `tests/` are not wired into `build.zig`.
 
 ## Examples
 
-Standalone examples run directly with `zig run` (verified with Zig 0.14.1):
+`zig build examples` builds every example into `zig-out/bin/examples/`. These standalone ones also run directly with `zig run`:
 
 | Example | Description |
 |---|---|
@@ -117,7 +118,7 @@ Standalone examples run directly with `zig run` (verified with Zig 0.14.1):
 zig run examples/simple_demo.zig
 ```
 
-These examples import the library from `../src/` and are not yet runnable with a plain `zig run`:
+These examples import the library as `@import("zigllm")`. Build them with `zig build examples`, then run them from `zig-out/bin/examples/`:
 
 | Example | Description |
 |---|---|
