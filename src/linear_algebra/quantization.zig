@@ -114,6 +114,13 @@ pub fn QuantizedTensor(comptime quant_type: QuantType) type {
             self.allocator.free(self.params);
         }
 
+        /// Bytes used by the serialized quantized data. Every block in `data`
+        /// already carries its own scale, so this is the full storage cost;
+        /// `params` is a decoded copy of those scales kept for convenience.
+        pub fn getMemoryUsage(self: Self) usize {
+            return self.data.len;
+        }
+
         /// Get the memory usage reduction compared to F32
         pub fn compressionRatio(self: Self) f32 {
             const original_bytes = self.size * @sizeOf(f32);
@@ -205,13 +212,14 @@ fn quantizeQ4_0(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.Q4_
         const scale_bytes = std.mem.asBytes(&scale_f16);
         @memcpy(data[block_start .. block_start + 2], scale_bytes);
 
-        // Quantize and pack weights
-        for (0..actual_block_size / 2) |pair_idx| {
+        // Quantize and pack weights (a trailing odd element is paired with 0)
+        @memset(data[block_start + 2 .. block_start + bytes_per_block], 0x88);
+        for (0..(actual_block_size + 1) / 2) |pair_idx| {
             const elem1_idx = start_elem + pair_idx * 2;
-            const elem2_idx = @min(elem1_idx + 1, end_elem - 1);
+            const elem2_idx = elem1_idx + 1;
 
             const val1 = tensor.data[elem1_idx];
-            const val2 = tensor.data[elem2_idx];
+            const val2: f32 = if (elem2_idx < end_elem) tensor.data[elem2_idx] else 0.0;
 
             // Symmetric quantize: q = clamp(round(val / scale), -8, 7)
             const q1: i8 = if (scale == 0.0) 0 else std.math.clamp(@as(i8, @intFromFloat(@round(val1 / scale))), -8, 7);
@@ -272,6 +280,7 @@ fn quantizeQ8_0(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.Q8_
 
         // Calculate scale for signed 8-bit (-127 to 127)
         const scale = abs_max / 127.0;
+        const inv_scale: f32 = if (scale > 0) 1.0 / scale else 0.0;
         params[block_idx] = QuantParams{ .Q8_0 = .{ .scale = scale } };
 
         // Store scale in data
@@ -283,7 +292,7 @@ fn quantizeQ8_0(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.Q8_
         for (start_elem..end_elem) |i| {
             const elem_in_block = i - start_elem;
             const val = tensor.data[i];
-            const quantized = std.math.clamp(@as(i8, @intFromFloat(val / scale)), -127, 127);
+            const quantized: i8 = @intFromFloat(std.math.clamp(@round(val * inv_scale), -127.0, 127.0));
             data[block_start + 4 + elem_in_block] = @bitCast(quantized);
         }
 
@@ -315,8 +324,11 @@ fn quantizeINT8(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.INT
     }
 
     // Calculate scale and zero point
-    const scale = (max_val - min_val) / 255.0;
-    const zero_point: i32 = @intFromFloat(-min_val / scale);
+    // A constant tensor has no range. Pick a scale that maps the constant to
+    // an exact multiple of `scale` (|v| = 128 * scale) so it round-trips.
+    const range = max_val - min_val;
+    const scale: f32 = if (range > 0) range / 255.0 else if (min_val != 0) @abs(min_val) / 128.0 else 1.0;
+    const zero_point: i32 = @intFromFloat(@round(-min_val / scale));
 
     const data = try allocator.alloc(u8, tensor.size);
     errdefer allocator.free(data);
@@ -331,7 +343,7 @@ fn quantizeINT8(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.INT
 
     // Quantize all elements
     for (tensor.data, 0..) |val, i| {
-        const quantized = std.math.clamp(@as(i32, @intFromFloat(val / scale)) + zero_point, 0, 255);
+        const quantized = std.math.clamp(@as(i32, @intFromFloat(@round(val / scale))) + zero_point, 0, 255);
         data[i] = @intCast(quantized);
     }
 
@@ -379,7 +391,7 @@ fn dequantizeQ4_0(quantized: QuantizedTensor(.Q4_0), result: *Tensor(f32)) !void
         const elem_end = @min(elem_start + block_size, quantized.size);
 
         // Dequantize weights in this block
-        for (0..(elem_end - elem_start) / 2) |pair_idx| {
+        for (0..(elem_end - elem_start + 1) / 2) |pair_idx| {
             const packed_byte = quantized.data[block_start + 2 + pair_idx];
 
             // Unpack: nibble value is unsigned 0..15, subtract 8 to get signed -8..7

@@ -307,16 +307,13 @@ fn matmulBlockSIMD(a: Tensor(f32), b: Tensor(f32), result: *Tensor(f32), start_i
 /// - Modern CPUs have alignment requirements (16-byte, 32-byte, 64-byte)
 /// - Cache line alignment reduces false sharing in parallel code
 pub fn createAlignedTensor(comptime T: type, allocator: Allocator, shape: []const usize) !Tensor(T) {
-    // Calculate total size
-    var size: usize = 1;
-    for (shape) |dim| {
-        size *= dim;
-    }
-
-    // Create tensor normally (alignment is a nice-to-have but not critical for functionality)
-    const tensor = try Tensor(T).init(allocator, shape);
-
-    return tensor;
+    // Tensor(T).init allocates with T's natural alignment and Tensor.deinit
+    // frees with that same alignment, so we cannot ask the allocator for more
+    // here without changing Tensor itself. In practice general-purpose
+    // allocators hand out SIMD-sized buffers from size-class slots or pages
+    // that are at least SIMD_ALIGNMENT-aligned, and the SIMD kernels use
+    // unaligned vector loads, so correctness never depends on it.
+    return Tensor(T).init(allocator, shape);
 }
 
 /// Performance comparison between naive and SIMD implementations
