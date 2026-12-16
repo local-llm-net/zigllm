@@ -82,6 +82,21 @@ pub const KVCacheEntry = struct {
         return .{ .keys = cached_keys, .values = cached_values };
     }
 
+    /// Number of tokens that can still be appended before the cache is full
+    pub fn remainingCapacity(self: *const KVCacheEntry) usize {
+        return self.max_length - self.sequence_length;
+    }
+
+    /// True when no more tokens fit in the cache
+    pub fn isFull(self: *const KVCacheEntry) bool {
+        return self.sequence_length >= self.max_length;
+    }
+
+    /// Bytes allocated for keys and values (the full capacity, not just the used part)
+    pub fn memoryUsage(self: *const KVCacheEntry) u64 {
+        return (self.keys.size + self.values.size) * @sizeOf(f32);
+    }
+
     pub fn clear(self: *KVCacheEntry) void {
         self.sequence_length = 0;
         self.keys.fill(0.0);
@@ -136,11 +151,13 @@ pub const MultiSequenceKVCache = struct {
     }
 
     pub fn appendToSequence(self: *MultiSequenceKVCache, sequence_id: u64, layer_id: usize, keys: *const Tensor(f32), values: *const Tensor(f32)) !void {
+        if (layer_id >= self.n_layers) return error.InvalidLayerIndex;
         const cache_entries = try self.getOrCreateSequence(sequence_id);
         try cache_entries[layer_id].append(keys, values);
     }
 
     pub fn getFromSequence(self: *MultiSequenceKVCache, sequence_id: u64, layer_id: usize, start_pos: usize, length: usize) !?struct { keys: Tensor(f32), values: Tensor(f32) } {
+        if (layer_id >= self.n_layers) return error.InvalidLayerIndex;
         const cache_entries = self.sequences.get(sequence_id) orelse return null;
         return try cache_entries[layer_id].get(start_pos, length);
     }
@@ -175,9 +192,8 @@ pub const MultiSequenceKVCache = struct {
         var iterator = self.sequences.iterator();
         while (iterator.next()) |entry| {
             const cache_entries = entry.value_ptr.*;
-            for (cache_entries) |cache_entry| {
-                const entry_size = cache_entry.max_length * cache_entry.keys.shape[1] * cache_entry.keys.shape[2] * 2; // keys + values
-                total_memory += entry_size * @sizeOf(f32); // assuming f32 tensors
+            for (cache_entries) |*cache_entry| {
+                total_memory += cache_entry.memoryUsage();
             }
         }
 
@@ -296,6 +312,59 @@ pub const SlidingWindowKVCache = struct {
 
 // Exported type alias for use by other modules
 pub const ModelKVCache = MultiSequenceKVCache;
+
+/// When to use the KV cache at all.
+///
+/// Caching keys and values trades memory for compute: without a cache every new
+/// token recomputes attention inputs for the whole prefix (O(n^2) work overall).
+/// For very short sequences, or when memory is tight, skipping the cache can be
+/// the better trade.
+pub const CacheStrategy = enum {
+    /// Always cache (the usual choice for autoregressive generation)
+    Always,
+    /// Only cache sequences of at least `long_sequence_threshold` tokens
+    LongSequenceOnly,
+    /// Cache only if the estimated cache size fits in the available memory
+    Adaptive,
+    /// Never cache (recompute everything; useful as a baseline)
+    Disabled,
+
+    /// Sequences at least this long count as "long" for `LongSequenceOnly`
+    pub const long_sequence_threshold: usize = 512;
+
+    /// Rough per-token cache cost in bytes, the same estimate used by
+    /// `KVCacheUtils.recommendedWindowSize`
+    pub const estimated_bytes_per_token: u64 = 4096;
+
+    /// Decide whether to cache a sequence of `seq_len` tokens.
+    /// `available_memory` is in bytes; `null` means unknown (Adaptive then caches).
+    pub fn shouldCache(self: CacheStrategy, seq_len: usize, available_memory: ?u64) bool {
+        return switch (self) {
+            .Always => true,
+            .Disabled => false,
+            .LongSequenceOnly => seq_len >= long_sequence_threshold,
+            .Adaptive => if (available_memory) |mem|
+                @as(u64, seq_len) * estimated_bytes_per_token <= mem
+            else
+                true,
+        };
+    }
+};
+
+/// Running counters for cache usage (hits, misses, updates, compactions)
+pub const CacheStats = struct {
+    cache_hits: u64 = 0,
+    cache_misses: u64 = 0,
+    cache_updates: u64 = 0,
+    cache_compactions: u64 = 0,
+
+    /// Fraction of lookups served from the cache (0 when nothing was looked up)
+    pub fn hitRate(self: CacheStats) f32 {
+        const total = self.cache_hits + self.cache_misses;
+        if (total == 0) return 0.0;
+        return @as(f32, @floatFromInt(self.cache_hits)) / @as(f32, @floatFromInt(total));
+    }
+};
 
 // KV Cache Statistics for monitoring
 pub const KVCacheStats = struct {

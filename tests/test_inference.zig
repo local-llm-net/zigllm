@@ -17,10 +17,10 @@ const GenerationStats = @import("zigllm").inference.generation.GenerationStats;
 const TokenProb = @import("zigllm").inference.generation.TokenProb;
 
 const KVCacheEntry = @import("zigllm").inference.kv_cache.KVCacheEntry;
-const LayerKVCache = @import("zigllm").inference.kv_cache.LayerKVCache;
 const ModelKVCache = @import("zigllm").inference.kv_cache.ModelKVCache;
 const CacheStrategy = @import("zigllm").inference.kv_cache.CacheStrategy;
 const CacheStats = @import("zigllm").inference.kv_cache.CacheStats;
+const KVCacheStats = @import("zigllm").inference.kv_cache.KVCacheStats;
 
 const StreamingConfig = @import("zigllm").inference.streaming.StreamingConfig;
 const TokenChunk = @import("zigllm").inference.streaming.TokenChunk;
@@ -121,19 +121,21 @@ test "KV cache entry operations" {
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
-    var cache = try KVCacheEntry.init(allocator, 10, 64);
+    // One layer's cache: up to 10 tokens, 1 head of dimension 64
+    var cache = try KVCacheEntry.init(allocator, 10, 1, 64, 0);
     defer cache.deinit();
 
     // Test initial state
-    try testing.expectEqual(@as(usize, 0), cache.current_length);
+    try testing.expectEqual(@as(usize, 0), cache.sequence_length);
     try testing.expectEqual(@as(usize, 10), cache.max_length);
     try testing.expectEqual(@as(usize, 10), cache.remainingCapacity());
     try testing.expect(!cache.isFull());
 
     // Create and add test tensors
-    var keys = try Tensor(f32).init(allocator, &[_]usize{ 3, 64 });
+    // Cached tensors are [seq_len, n_heads, head_dim]
+    var keys = try Tensor(f32).init(allocator, &[_]usize{ 3, 1, 64 });
     defer keys.deinit();
-    var values = try Tensor(f32).init(allocator, &[_]usize{ 3, 64 });
+    var values = try Tensor(f32).init(allocator, &[_]usize{ 3, 1, 64 });
     defer values.deinit();
 
     // Fill with test data
@@ -142,28 +144,28 @@ test "KV cache entry operations" {
         values.data[i] = @as(f32, @floatFromInt(i)) + 1000.0;
     }
 
-    try cache.append(keys, values);
-    try testing.expectEqual(@as(usize, 3), cache.current_length);
+    try cache.append(&keys, &values);
+    try testing.expectEqual(@as(usize, 3), cache.sequence_length);
     try testing.expectEqual(@as(usize, 7), cache.remainingCapacity());
 
-    // Test retrieval
-    const cached_keys = try cache.getCachedKeys(allocator);
-    defer cached_keys.deinit();
-    const cached_values = try cache.getCachedValues(allocator);
-    defer cached_values.deinit();
+    // Test retrieval of everything cached so far
+    var cached = try cache.get(0, cache.sequence_length);
+    defer cached.keys.deinit();
+    defer cached.values.deinit();
 
-    try testing.expectEqual(@as(usize, 3), cached_keys.shape[0]);
-    try testing.expectEqual(@as(usize, 64), cached_keys.shape[1]);
-    try testing.expectEqual(@as(f32, 0.0), cached_keys.data[0]);
-    try testing.expectEqual(@as(f32, 1000.0), cached_values.data[0]);
+    try testing.expectEqual(@as(usize, 3), cached.keys.shape[0]);
+    try testing.expectEqual(@as(usize, 64), cached.keys.shape[2]);
+    try testing.expectEqual(@as(f32, 0.0), cached.keys.data[0]);
+    try testing.expectEqual(@as(f32, 1000.0), cached.values.data[0]);
+    try testing.expectEqual(@as(f32, 191.0), cached.keys.data[191]);
 
     // Test cache overflow
-    var large_keys = try Tensor(f32).init(allocator, &[_]usize{ 8, 64 });
+    var large_keys = try Tensor(f32).init(allocator, &[_]usize{ 8, 1, 64 });
     defer large_keys.deinit();
-    var large_values = try Tensor(f32).init(allocator, &[_]usize{ 8, 64 });
+    var large_values = try Tensor(f32).init(allocator, &[_]usize{ 8, 1, 64 });
     defer large_values.deinit();
 
-    try testing.expectError(error.CacheOverflow, cache.append(large_keys, large_values));
+    try testing.expectError(error.CacheOverflow, cache.append(&large_keys, &large_values));
 }
 
 test "layer KV cache multi-head management" {
@@ -171,19 +173,21 @@ test "layer KV cache multi-head management" {
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
-    var layer_cache = try LayerKVCache.init(allocator, 8, 64, 10);
+    // A KVCacheEntry is the cache for one layer: it holds every head,
+    // as [max_seq_len, num_heads, head_dim] key and value tensors.
+    var layer_cache = try KVCacheEntry.init(allocator, 10, 8, 64, 0);
     defer layer_cache.deinit();
 
     // Test initialization
-    try testing.expectEqual(@as(usize, 8), layer_cache.num_heads);
-    try testing.expectEqual(@as(usize, 64), layer_cache.head_dim);
-    try testing.expectEqual(@as(usize, 10), layer_cache.max_seq_len);
+    try testing.expectEqual(@as(usize, 8), layer_cache.keys.shape[1]); // num_heads
+    try testing.expectEqual(@as(usize, 64), layer_cache.keys.shape[2]); // head_dim
+    try testing.expectEqual(@as(usize, 10), layer_cache.max_length);
 
     // Test memory usage calculation
     const expected_memory = 8 * 10 * 64 * @sizeOf(f32) * 2; // keys + values
-    try testing.expectEqual(expected_memory, layer_cache.getMemoryUsage());
+    try testing.expectEqual(@as(u64, expected_memory), layer_cache.memoryUsage());
 
-    try testing.expectEqual(@as(usize, 0), layer_cache.getCurrentLength());
+    try testing.expectEqual(@as(usize, 0), layer_cache.sequence_length);
     try testing.expect(!layer_cache.isFull());
 }
 
@@ -193,26 +197,39 @@ test "model KV cache integration" {
     const allocator = gpa.allocator();
 
     const config = ModelConfig.custom(512, 6, 8, 10000);
-    var model_cache = try ModelKVCache.init(allocator, config);
+    const head_dim = config.d_model / config.num_heads;
+    var model_cache = ModelKVCache.init(allocator, config.num_layers, config.num_heads, head_dim, 16);
     defer model_cache.deinit();
 
-    try testing.expectEqual(@as(usize, 6), model_cache.num_layers);
-    try testing.expectEqual(@as(usize, 0), model_cache.getCurrentLength());
-    try testing.expect(!model_cache.isFull());
+    const seq_id: u64 = 0;
+    try testing.expectEqual(@as(usize, 6), model_cache.n_layers);
+    try testing.expectEqual(@as(usize, 0), model_cache.getSequenceLength(seq_id));
+    try testing.expectEqual(@as(u64, 0), model_cache.getMemoryUsage()); // nothing allocated yet
+
+    // Creating a sequence allocates one cache entry per layer
+    const entries = try model_cache.getOrCreateSequence(seq_id);
+    try testing.expectEqual(@as(usize, 6), entries.len);
+    try testing.expect(!entries[0].isFull());
 
     // Test memory statistics
-    const memory_stats = model_cache.getMemoryStats();
-    try testing.expect(memory_stats.total_bytes > 0);
-    try testing.expect(memory_stats.per_layer_bytes > 0);
-    try testing.expectEqual(@as(f32, 0.0), memory_stats.utilization_percent);
+    const memory_stats = KVCacheStats.compute(&model_cache);
+    const per_layer_bytes = entries[0].memoryUsage();
+    try testing.expect(memory_stats.total_memory_bytes > 0);
+    try testing.expect(per_layer_bytes > 0);
+    try testing.expectEqual(per_layer_bytes * 6, memory_stats.total_memory_bytes);
+    try testing.expectEqual(@as(f32, 0.0), memory_stats.cache_efficiency); // nothing cached yet
 
     // Test invalid layer access
-    var dummy_keys = try Tensor(f32).init(allocator, &[_]usize{ 1, 8, 2, 64 });
+    var dummy_keys = try Tensor(f32).init(allocator, &[_]usize{ 1, 8, head_dim });
     defer dummy_keys.deinit();
-    var dummy_values = try Tensor(f32).init(allocator, &[_]usize{ 1, 8, 2, 64 });
+    var dummy_values = try Tensor(f32).init(allocator, &[_]usize{ 1, 8, head_dim });
     defer dummy_values.deinit();
 
-    try testing.expectError(error.InvalidLayerIndex, model_cache.updateLayer(10, dummy_keys, dummy_values));
+    try testing.expectError(error.InvalidLayerIndex, model_cache.appendToSequence(seq_id, 10, &dummy_keys, &dummy_values));
+
+    // A valid append updates the sequence length
+    try model_cache.appendToSequence(seq_id, 0, &dummy_keys, &dummy_values);
+    try testing.expectEqual(@as(usize, 1), model_cache.getSequenceLength(seq_id));
 }
 
 test "cache strategy decision making" {
@@ -286,7 +303,7 @@ test "stream status lifecycle" {
     try testing.expectEqual(@as(f32, 0.0), status.average_tps);
 
     // Simulate token generation
-    std.time.sleep(10_000_000); // 10ms
+    std.Thread.sleep(10_000_000); // 10ms
     status.update(5);
 
     try testing.expectEqual(@as(u32, 5), status.tokens_generated);
@@ -498,7 +515,7 @@ test "profiler integration with measurements" {
 
     // Test measurement lifecycle
     try profiler.startMeasurement("test_op");
-    std.time.sleep(1_000_000); // 1ms
+    std.Thread.sleep(1_000_000); // 1ms
     try profiler.endMeasurement("test_op");
 
     const stats = profiler.getStatistics("test_op");
@@ -535,7 +552,7 @@ test "inference layer component interaction" {
 
     // Model config for cache
     const model_config = ModelConfig.custom(512, 6, 8, 10000);
-    var cache = try ModelKVCache.init(allocator, model_config);
+    var cache = ModelKVCache.init(allocator, model_config.num_layers, model_config.num_heads, model_config.d_model / model_config.num_heads, model_config.max_seq_len);
     defer cache.deinit();
 
     // Profiler
@@ -547,7 +564,7 @@ test "inference layer component interaction" {
     try testing.expect(stream_config.buffer_size > 0);
     try testing.expect(batch_config.max_batch_size > 0);
     try testing.expect(bench_config.measurement_runs > 0);
-    try testing.expect(cache.num_layers == 6);
+    try testing.expect(cache.n_layers == 6);
     try testing.expect(profiler.enabled);
 }
 
@@ -557,13 +574,13 @@ test "comprehensive error handling across components" {
     const allocator = gpa.allocator();
 
     // Test cache overflow
-    var cache = try KVCacheEntry.init(allocator, 2, 64);
+    var cache = try KVCacheEntry.init(allocator, 2, 1, 64, 0);
     defer cache.deinit();
 
-    var large_tensor = try Tensor(f32).init(allocator, &[_]usize{ 5, 64 });
+    var large_tensor = try Tensor(f32).init(allocator, &[_]usize{ 5, 1, 64 });
     defer large_tensor.deinit();
 
-    try testing.expectError(error.CacheOverflow, cache.append(large_tensor, large_tensor));
+    try testing.expectError(error.CacheOverflow, cache.append(&large_tensor, &large_tensor));
 
     // Test invalid configurations
     var bad_gen_config = GenerationConfig.balanced();
