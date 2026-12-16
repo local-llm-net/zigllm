@@ -8,9 +8,9 @@
 [![Models](https://img.shields.io/badge/architectures-15-blueviolet)](#model-architectures)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/local-llm-net/zigllm/pulls)
 
-**[Website](https://zigllm.local-llm.net)** · **[Docs](https://docs.local-llm.net/zigllm/)** · **[GitHub](https://github.com/local-llm-net/zigllm)**
+**[Docs](https://github.com/local-llm-net/zigllm/tree/main/documentation/docs)** · **[GitHub](https://github.com/local-llm-net/zigllm)** · [local-llm.net](https://www.local-llm.net) (project site and hosted docs coming soon)
 
-[![The zigllm website homepage: "Learn how LLMs work by building one in Zig", with a numerically-stable softmax code listing](docs/images/website-homepage.png)](https://zigllm.local-llm.net)
+[![The zigllm website homepage: "Learn how LLMs work by building one in Zig", with a numerically-stable softmax code listing](docs/images/website-homepage.png)](https://github.com/local-llm-net/zigllm/tree/main/documentation/docs)
 
 zigllm is an educational implementation of transformer architectures in Zig. It implements 15 model architectures (LLaMA, Mistral, GPT-2, Falcon, Mamba, BERT, Mixture of Experts, and more) across 6 progressive layers, each building on the last. Every component is documented to teach *why* it works, not just *how*.
 
@@ -146,6 +146,20 @@ Please keep code readable -- educational clarity takes priority over micro-optim
 - [Georgi Gerganov / llama.cpp](https://github.com/ggml-org/llama.cpp) -- production reference
 - [Zig](https://ziglang.org/) -- the language
 
+## Which local-llm.net project should I use?
+
+| If you want to... | Use |
+|---|---|
+| Run local models today: a production server and in-process bindings, backed by llama.cpp | [mullama](https://github.com/local-llm-net/mullama) |
+| Run many model architectures in pure Rust | [unillm](https://github.com/local-llm-net/unillm) |
+| Understand GPU serving, with every inference step an inspectable micro-op | [rullur](https://github.com/local-llm-net/rullur) |
+| Measure honestly: evaluation methodology and AOT-compiled deployment bundles | [smid](https://github.com/local-llm-net/smid) |
+| Run GGUF models from .NET | [llmdot](https://github.com/local-llm-net/llmdot) |
+| Run models on-device in a Flutter / mobile app | [llamafu](https://github.com/local-llm-net/llamafu) |
+| Use a desktop app to chat with local models and your documents | [clowd](https://github.com/local-llm-net/clowd) |
+| Explore an experiment: LLM inference in a bare-metal unikernel | [cllm](https://github.com/local-llm-net/cllm) |
+| Learn how LLMs work by building one | [zigllm](https://github.com/local-llm-net/zigllm) |
+
 ---
 
 ## Part of the local-llm.net stack
@@ -155,15 +169,15 @@ Please keep code readable -- educational clarity takes priority over micro-optim
 | Project | Language | What it does |
 |---|---|---|
 | [mullama](https://github.com/local-llm-net/mullama) | Python · Node · Go · PHP · Rust · C | Local LLM runtime & server, drop-in Ollama alternative |
-| [unillm](https://github.com/local-llm-net/unillm) | Rust | Modular inference runtime, 47 architectures |
+| [unillm](https://github.com/local-llm-net/unillm) | Rust | Modular pure-Rust inference runtime, 47 architectures implemented (LLaMA validated with real weights) |
 | [llamafu](https://github.com/local-llm-net/llamafu) | Dart / Flutter | On-device inference for mobile apps |
 | [llmdot](https://github.com/local-llm-net/llmdot) | C# / .NET | Local GGUF inference for the .NET ecosystem |
-| [cllm](https://github.com/local-llm-net/cllm) | C | Bare-metal unikernel — boots straight into inference |
+| [cllm](https://github.com/local-llm-net/cllm) | C | Bare-metal unikernel — boots and serves HTTP; linking inference in is in progress |
 | zigllm **(this project)** | Zig | Learn LLMs by building one, from tensors to text |
 | [clowd](https://github.com/local-llm-net/clowd) | Rust / Tauri | CPU-first desktop AI assistant with document RAG and MCP tools |
 | [rullur](https://github.com/local-llm-net/rullur) | Rust | Transparent inference engine, every step an inspectable micro-op |
 | [smid](https://github.com/local-llm-net/smid) | Rust | Compile a known LLM deployment into an immutable .smid bundle |
 
-🌐 [www.local-llm.net](https://www.local-llm.net) · 📚 [docs.local-llm.net](https://docs.local-llm.net) · 🐙 [github.com/local-llm-net](https://github.com/local-llm-net)
+🌐 [www.local-llm.net](https://www.local-llm.net) · 📚 docs.local-llm.net (coming soon) · 🐙 [github.com/local-llm-net](https://github.com/local-llm-net)
 
 ---
