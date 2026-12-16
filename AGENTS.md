@@ -4,24 +4,30 @@ Guidance for coding agents and new contributors working on zigllm, an educationa
 
 ## Build and test
 
-There is no CI yet (see #3). These commands work today with **Zig 0.14.1**:
+zigllm targets **Zig 0.15.2** (pinned in `build.zig.zon` and in CI, `.github/workflows/ci.yml`). CI runs these on Linux x86_64 and macOS arm64:
 
 ```bash
-zig build test-foundation                          # tests in src/foundation/tensor.zig
-zig run examples/simple_demo.zig
-zig run -O ReleaseFast examples/benchmark_demo.zig
-zig run examples/parity_demo.zig
-zig run examples/multi_modal_concepts_demo.zig
-zig fmt --check src tests examples                 # formatting
+zig build                      # installs zigllm, zigllm-convert, zigllm-server
+zig build test                 # inline tests in src/ plus every file in tests/
+zig fmt --check .              # formatting
 ```
 
-Known gaps, each tracked on the board:
+Narrower steps:
 
-- `zig build test` and `zig build test-linear-algebra` do not compile on any Zig release yet: part of `src/` uses the Zig 0.15 standard library while `build.zig` uses the 0.14 build API (#1).
-- The files in `tests/` and the examples that import `../src/...` are not built by `build.zig` (#4).
-- `zig build bench` is an empty step.
+```bash
+zig build test-lib             # inline tests in src/ only
+zig build test-files           # the files in tests/ only
+zig build test-foundation      # src/foundation/tensor.zig
+zig build test-linear-algebra  # src/linear_algebra/matrix_ops.zig
+zig build examples             # builds examples/ into zig-out/bin/examples/
+zig build bench -Doptimize=ReleaseFast
+```
 
-`build.zig` uses the Zig 0.14 build API (`root_source_file` in `addTest`). Keep new build code consistent with it unless your change is the version migration.
+Tests and examples import the library as `@import("zigllm")`; new test files go in the `test_files` list in `build.zig`, new examples in `example_files`.
+
+Known gaps:
+
+- `src/models/{bert,gemma,mamba,starcoder}.zig` are not part of the build. They were written against modules that don't exist (`foundation/model_config.zig`, `foundation/attention.zig`, ...) and have never compiled.
 
 ## Layout
 
@@ -46,7 +52,7 @@ The source follows the learning path, one directory per layer:
 
 ## What not to touch
 
-- Don't mix the Zig 0.14 to 0.15 migration into unrelated changes; it is tracked in #1.
+- Don't bump the Zig version in unrelated changes; update `build.zig.zon`, the CI workflow and the README together.
 - Don't change the README screenshots. The website and docs links are tracked in #2, which needs a maintainer decision.
 
 ## Picking work
