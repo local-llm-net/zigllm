@@ -36,6 +36,12 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    // `zig build` installs the zigllm demo executable (src/main.zig's main).
+    const exe = b.addExecutable(.{ .name = "zigllm", .root_module = zigllm });
+    b.installArtifact(exe);
+    const run_step = b.step("run", "Run the zigllm demo");
+    run_step.dependOn(&b.addRunArtifact(exe).step);
+
     // `zig build test` runs the inline tests in src/ and every file in tests/.
     const test_step = b.step("test", "Run all tests (src/ and tests/)");
     const test_lib_step = b.step("test-lib", "Run the inline tests in src/");
