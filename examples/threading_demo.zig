@@ -10,15 +10,15 @@
 // 6. Performance monitoring and optimization
 
 const std = @import("std");
-const threading = @import("../src/foundation/threading.zig");
-const Tensor = @import("../src/foundation/tensor.zig").Tensor;
+const threading = @import("zigllm").foundation.threading;
+const Tensor = @import("zigllm").foundation.tensor.Tensor;
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
-    std.debug.print("=== Threading and NUMA Optimization Demo ===\n\n");
+    std.debug.print("=== Threading and NUMA Optimization Demo ===\n\n", .{});
 
     // Section 1: CPU Topology Discovery
     try demonstrateCpuTopology();
@@ -38,19 +38,19 @@ pub fn main() !void {
     // Section 6: Work-Stealing Load Balancing
     try demonstrateWorkStealing(allocator);
 
-    std.debug.print("\n=== Demo Complete ===\n");
+    std.debug.print("\n=== Demo Complete ===\n", .{});
 }
 
 fn demonstrateCpuTopology() !void {
-    std.debug.print("=== CPU Topology Discovery ===\n");
+    std.debug.print("=== CPU Topology Discovery ===\n", .{});
 
     const topology = threading.CpuTopology.detect();
     topology.print();
 
-    std.debug.print("Analysis:\n");
+    std.debug.print("Analysis:\n", .{});
     std.debug.print("• Parallelism Level: {} threads available\n", .{topology.num_threads});
     std.debug.print("• NUMA Topology: {} NUMA node(s)\n", .{topology.num_numa_nodes});
-    std.debug.print("• Memory Hierarchy:\n");
+    std.debug.print("• Memory Hierarchy:\n", .{});
     std.debug.print("  - L1 Cache: {:.1} KB per core (fast access)\n", .{@as(f32, @floatFromInt(topology.l1_cache_size)) / 1024.0});
     std.debug.print("  - L2 Cache: {:.1} KB per core (medium access)\n", .{@as(f32, @floatFromInt(topology.l2_cache_size)) / 1024.0});
     std.debug.print("  - L3 Cache: {:.1} MB shared (slower access)\n", .{@as(f32, @floatFromInt(topology.l3_cache_size)) / 1_048_576.0});
@@ -58,15 +58,15 @@ fn demonstrateCpuTopology() !void {
 
     const recommended_threads = @max(1, topology.num_threads - 1);
     std.debug.print("• Recommended Thread Pool Size: {} threads\n", .{recommended_threads});
-    std.debug.print("  (Leave 1 thread for OS and background tasks)\n\n");
+    std.debug.print("  (Leave 1 thread for OS and background tasks)\n\n", .{});
 }
 
 fn demonstrateThreadPool(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== Thread Pool Management ===\n");
+    std.debug.print("=== Thread Pool Management ===\n", .{});
 
     // Auto-detect optimal configuration
     const config = threading.ThreadPoolConfig.detect();
-    std.debug.print("Auto-detected configuration:\n");
+    std.debug.print("Auto-detected configuration:\n", .{});
     std.debug.print("• Worker Threads: {}\n", .{config.num_threads});
     std.debug.print("• NUMA Policy: {}\n", .{config.numa_policy});
     std.debug.print("• Work Stealing: {}\n", .{config.work_stealing});
@@ -80,7 +80,7 @@ fn demonstrateThreadPool(allocator: std.mem.Allocator) !void {
     defer thread_pool.stop();
 
     // Demonstrate work submission and execution
-    std.debug.print("\nSubmitting computational work...\n");
+    std.debug.print("\nSubmitting computational work...\n", .{});
 
     var work_items: [20]threading.WorkItem = undefined;
     var counters: [20]u32 = undefined;
@@ -114,11 +114,11 @@ fn demonstrateThreadPool(allocator: std.mem.Allocator) !void {
     const queue_sizes = thread_pool.getQueueSizes();
     defer allocator.free(queue_sizes);
 
-    std.debug.print("Queue distribution after completion:\n");
+    std.debug.print("Queue distribution after completion:\n", .{});
     for (queue_sizes, 0..) |size, i| {
         std.debug.print("  Worker {}: {} items\n", .{ i, size });
     }
-    std.debug.print("");
+    std.debug.print("", .{});
 }
 
 fn computationalWork(work_item: *threading.WorkItem) void {
@@ -131,12 +131,12 @@ fn computationalWork(work_item: *threading.WorkItem) void {
 
     // Simulate some variance in work completion time
     const thread_id = threading.ThreadingUtils.getCurrentThreadId();
-    const delay = (thread_id % 100) * 1000; // Microseconds
-    std.time.sleep(delay);
+    const delay_us: u64 = @intCast(thread_id % 100);
+    std.Thread.sleep(delay_us * std.time.ns_per_us);
 }
 
 fn demonstrateParallelOperations(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== Parallel Matrix Operations ===\n");
+    std.debug.print("=== Parallel Matrix Operations ===\n", .{});
 
     // Create thread pool for parallel operations
     const config = threading.ThreadPoolConfig{
@@ -154,11 +154,15 @@ fn demonstrateParallelOperations(allocator: std.mem.Allocator) !void {
 
     // Create test matrices for multiplication
     const size = 128; // 128x128 matrices
-    var a = try Tensor.random(allocator, &[_]u32{ size, size });
+    var prng = std.Random.DefaultPrng.init(42);
+    const random = prng.random();
+    var a = try Tensor(f32).init(allocator, &[_]usize{ size, size });
     defer a.deinit();
-    var b = try Tensor.random(allocator, &[_]u32{ size, size });
+    for (a.data) |*v| v.* = random.float(f32);
+    var b = try Tensor(f32).init(allocator, &[_]usize{ size, size });
     defer b.deinit();
-    var c = try Tensor.zeros(allocator, &[_]u32{ size, size });
+    for (b.data) |*v| v.* = random.float(f32);
+    var c = try Tensor(f32).init(allocator, &[_]usize{ size, size }); // zero-initialised
     defer c.deinit();
 
     std.debug.print("Matrix dimensions: {}x{} × {}x{} = {}x{}\n", .{ size, size, size, size, size, size });
@@ -171,8 +175,13 @@ fn demonstrateParallelOperations(allocator: std.mem.Allocator) !void {
     try sequentialMatmul(&a, &b, &c);
     const sequential_time = timer.read() - sequential_start;
 
+    // Keep the sequential result to check the parallel one against it
+    var expected = try Tensor(f32).init(allocator, &[_]usize{ size, size });
+    defer expected.deinit();
+    @memcpy(expected.data, c.data);
+
     // Reset result matrix
-    try c.fill(0.0);
+    c.fill(0.0);
 
     // Parallel matrix multiplication
     var parallel_ops = threading.ParallelOps.init(&thread_pool);
@@ -182,24 +191,29 @@ fn demonstrateParallelOperations(allocator: std.mem.Allocator) !void {
 
     // Display performance results
     const speedup = @as(f64, @floatFromInt(sequential_time)) / @as(f64, @floatFromInt(parallel_time));
-    std.debug.print("Performance Results:\n");
+    std.debug.print("Performance Results:\n", .{});
     std.debug.print("• Sequential Time: {:.2} ms\n", .{@as(f64, @floatFromInt(sequential_time)) / 1_000_000.0});
     std.debug.print("• Parallel Time: {:.2} ms\n", .{@as(f64, @floatFromInt(parallel_time)) / 1_000_000.0});
     std.debug.print("• Speedup: {:.2}x\n", .{speedup});
     std.debug.print("• Efficiency: {:.1}% (speedup / thread count)\n", .{speedup / @as(f64, @floatFromInt(config.num_threads)) * 100.0});
 
+    var max_diff: f32 = 0.0;
+    for (c.data, expected.data) |x, y| max_diff = @max(max_diff, @abs(x - y));
+    std.debug.print("• Max difference vs sequential result: {e:.2}\n", .{max_diff});
+
     // Test parallel softmax
-    std.debug.print("\nTesting parallel softmax operation...\n");
-    var input = try Tensor.random(allocator, &[_]u32{ 64, 1000 }); // 64 sequences, 1000 vocab
+    std.debug.print("\nTesting parallel softmax operation...\n", .{});
+    var input = try Tensor(f32).init(allocator, &[_]usize{ 64, 1000 }); // 64 sequences, 1000 vocab
     defer input.deinit();
-    var output = try Tensor.zeros(allocator, &[_]u32{ 64, 1000 });
+    for (input.data) |*v| v.* = random.float(f32) * 10.0 - 5.0;
+    var output = try Tensor(f32).init(allocator, &[_]usize{ 64, 1000 });
     defer output.deinit();
 
     const softmax_start = timer.read();
     try parallel_ops.softmax(&input, &output, 1);
     const softmax_time = timer.read() - softmax_start;
 
-    std.debug.print("Softmax Results:\n");
+    std.debug.print("Softmax Results:\n", .{});
     std.debug.print("• Input shape: {}x{}\n", .{ 64, 1000 });
     std.debug.print("• Processing time: {:.2} ms\n", .{@as(f64, @floatFromInt(softmax_time)) / 1_000_000.0});
 
@@ -210,7 +224,7 @@ fn demonstrateParallelOperations(allocator: std.mem.Allocator) !void {
         var all_positive = true;
 
         for (0..output.shape[1]) |j| {
-            const val = try output.get(&[_]u32{ @intCast(i), @intCast(j) });
+            const val = try output.get(&[_]usize{ i, j });
             row_sum += val;
             if (val < 0.0) {
                 all_positive = false;
@@ -224,25 +238,25 @@ fn demonstrateParallelOperations(allocator: std.mem.Allocator) !void {
     std.debug.print("• Validation: {}/10 rows sum to 1.0 (±0.001)\n\n", .{valid_rows});
 }
 
-fn sequentialMatmul(a: *const Tensor, b: *const Tensor, c: *Tensor) !void {
+fn sequentialMatmul(a: *const Tensor(f32), b: *const Tensor(f32), c: *Tensor(f32)) !void {
     for (0..c.shape[0]) |i| {
         for (0..c.shape[1]) |j| {
             var sum: f32 = 0.0;
             for (0..a.shape[1]) |k| {
-                const a_val = try a.get(&[_]u32{ @intCast(i), @intCast(k) });
-                const b_val = try b.get(&[_]u32{ @intCast(k), @intCast(j) });
+                const a_val = try a.get(&[_]usize{ i, k });
+                const b_val = try b.get(&[_]usize{ k, j });
                 sum += a_val * b_val;
             }
-            try c.set(&[_]u32{ @intCast(i), @intCast(j) }, sum);
+            try c.set(&[_]usize{ i, j }, sum);
         }
     }
 }
 
 fn demonstrateNumaAllocation(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== NUMA-Aware Memory Allocation ===\n");
+    std.debug.print("=== NUMA-Aware Memory Allocation ===\n", .{});
 
     const topology = threading.CpuTopology.detect();
-    std.debug.print("NUMA Configuration:\n");
+    std.debug.print("NUMA Configuration:\n", .{});
     std.debug.print("• NUMA Nodes: {}\n", .{topology.num_numa_nodes});
 
     // Create NUMA-aware allocators with different policies
@@ -250,12 +264,13 @@ fn demonstrateNumaAllocation(allocator: std.mem.Allocator) !void {
     const policy_names = [_][]const u8{ "local", "interleave", "balanced" };
 
     for (policies, policy_names) |policy, name| {
-        std.debug.print("\n{s} NUMA Policy:\n", .{std.ascii.upperString(name, name)});
+        var name_buf: [16]u8 = undefined;
+        std.debug.print("\n{s} NUMA Policy:\n", .{std.ascii.upperString(&name_buf, name)});
 
         var numa_allocator = threading.NumaAllocator.init(allocator, policy);
 
         // Demonstrate node assignment for different thread IDs
-        std.debug.print("Thread-to-Node Mapping:\n");
+        std.debug.print("Thread-to-Node Mapping:\n", .{});
         for (0..8) |thread_id| {
             const node = numa_allocator.getPreferredNode(@intCast(thread_id));
             std.debug.print("  Thread {}: Node {}\n", .{ thread_id, node });
@@ -275,7 +290,7 @@ fn demonstrateNumaAllocation(allocator: std.mem.Allocator) !void {
     }
 
     // Estimate memory usage for different model configurations
-    std.debug.print("\nMemory Usage Estimates:\n");
+    std.debug.print("\nMemory Usage Estimates:\n", .{});
     const configs = [_]struct { name: []const u8, sequences: u32, seq_len: u32, layers: u32, heads: u32, head_dim: u32 }{
         .{ .name = "GPT-2 Small", .sequences = 1, .seq_len = 1024, .layers = 12, .heads = 12, .head_dim = 64 },
         .{ .name = "LLaMA 7B", .sequences = 1, .seq_len = 2048, .layers = 32, .heads = 32, .head_dim = 128 },
@@ -283,21 +298,18 @@ fn demonstrateNumaAllocation(allocator: std.mem.Allocator) !void {
     };
 
     for (configs) |config| {
-        const memory_usage = threading.KVCacheUtils.estimateMemoryUsage(
-            config.sequences,
-            config.seq_len,
-            config.layers,
-            config.heads,
-            config.head_dim,
-        );
+        // KV cache size: K and V, per sequence, per position, per layer,
+        // per head, per head dimension, stored as f32 (4 bytes).
+        const memory_usage: u64 = 2 * @as(u64, config.sequences) * config.seq_len *
+            config.layers * config.heads * config.head_dim * @sizeOf(f32);
 
         std.debug.print("• {s}: {:.1} MB\n", .{ config.name, @as(f64, @floatFromInt(memory_usage)) / 1_048_576.0 });
     }
-    std.debug.print("");
+    std.debug.print("", .{});
 }
 
 fn demonstratePerformanceAnalysis(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== Performance Analysis ===\n");
+    std.debug.print("=== Performance Analysis ===\n", .{});
 
     // Create thread pool with monitoring
     var stats = threading.ThreadPoolStats.init();
@@ -316,7 +328,7 @@ fn demonstratePerformanceAnalysis(allocator: std.mem.Allocator) !void {
     defer thread_pool.stop();
 
     // Simulate workload with different characteristics
-    std.debug.print("Simulating mixed workload...\n");
+    std.debug.print("Simulating mixed workload...\n", .{});
 
     var work_items: [50]threading.WorkItem = undefined;
     var work_data: [50]WorkData = undefined;
@@ -374,7 +386,7 @@ fn demonstratePerformanceAnalysis(allocator: std.mem.Allocator) !void {
         }
     }
 
-    std.debug.print("\nWorkload Analysis:\n");
+    std.debug.print("\nWorkload Analysis:\n", .{});
     std.debug.print("• Light work results: {}\n", .{light_work_total});
     std.debug.print("• Medium work results: {}\n", .{medium_work_total});
     std.debug.print("• Heavy work results: {}\n", .{heavy_work_total});
@@ -386,11 +398,11 @@ fn demonstratePerformanceAnalysis(allocator: std.mem.Allocator) !void {
     const queue_sizes = thread_pool.getQueueSizes();
     defer allocator.free(queue_sizes);
 
-    std.debug.print("Final queue states:\n");
+    std.debug.print("Final queue states:\n", .{});
     for (queue_sizes, 0..) |size, i| {
         std.debug.print("  Worker {}: {} items remaining\n", .{ i, size });
     }
-    std.debug.print("");
+    std.debug.print("", .{});
 }
 
 const WorkData = struct {
@@ -416,12 +428,12 @@ fn simulatedWork(work_item: *threading.WorkItem) void {
     data.result = accumulator;
 
     // Add some variability to completion time
-    const delay = (data.work_type + 1) * 1000; // Microseconds
-    std.time.sleep(delay);
+    const delay_us: u64 = (data.work_type + 1) * 1000;
+    std.Thread.sleep(delay_us * std.time.ns_per_us);
 }
 
 fn demonstrateWorkStealing(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== Work-Stealing Load Balancing ===\n");
+    std.debug.print("=== Work-Stealing Load Balancing ===\n", .{});
 
     // Create thread pool
     const config = threading.ThreadPoolConfig{
@@ -438,13 +450,13 @@ fn demonstrateWorkStealing(allocator: std.mem.Allocator) !void {
     defer thread_pool.stop();
 
     // Create imbalanced workload (submit all to worker 0)
-    std.debug.print("Creating imbalanced workload...\n");
+    std.debug.print("Creating imbalanced workload...\n", .{});
 
     var work_items: [20]threading.WorkItem = undefined;
-    var counters: [20]std.atomic.Atomic(u32) = undefined;
+    var counters: [20]std.atomic.Value(u32) = undefined;
 
     for (&counters) |*counter| {
-        counter.* = std.atomic.Atomic(u32).init(0);
+        counter.* = std.atomic.Value(u32).init(0);
     }
 
     // Submit all work to worker 0 to create imbalance
@@ -459,7 +471,7 @@ fn demonstrateWorkStealing(allocator: std.mem.Allocator) !void {
     }
 
     // Monitor queue sizes during execution
-    std.debug.print("Monitoring work distribution:\n");
+    std.debug.print("Monitoring work distribution:\n", .{});
 
     var snapshots: [5][4]u32 = undefined;
     for (0..5) |snapshot| {
@@ -476,7 +488,7 @@ fn demonstrateWorkStealing(allocator: std.mem.Allocator) !void {
         for (queue_sizes, 0..) |size, worker| {
             std.debug.print("W{}={} ", .{ worker, size });
         }
-        std.debug.print("\n");
+        std.debug.print("\n", .{});
     }
 
     // Wait for completion
@@ -485,8 +497,8 @@ fn demonstrateWorkStealing(allocator: std.mem.Allocator) !void {
     }
 
     // Analyze work stealing effectiveness
-    std.debug.print("\nWork Stealing Analysis:\n");
-    std.debug.print("Initial distribution (all work on Worker 0):\n");
+    std.debug.print("\nWork Stealing Analysis:\n", .{});
+    std.debug.print("Initial distribution (all work on Worker 0):\n", .{});
     for (0..4) |worker| {
         std.debug.print("  Worker {}: {} -> {} tasks\n", .{ worker, snapshots[0][worker], snapshots[4][worker] });
     }
@@ -497,10 +509,10 @@ fn demonstrateWorkStealing(allocator: std.mem.Allocator) !void {
     const final_max = std.mem.max(u32, &snapshots[4]);
     const final_min = std.mem.min(u32, &snapshots[4]);
 
-    const initial_imbalance = if (initial_min == 0) initial_max else @as(f32, @floatFromInt(initial_max)) / @as(f32, @floatFromInt(initial_min));
-    const final_imbalance = if (final_min == 0) final_max else @as(f32, @floatFromInt(final_max)) / @as(f32, @floatFromInt(final_min));
+    const initial_imbalance: f32 = if (initial_min == 0) @floatFromInt(initial_max) else @as(f32, @floatFromInt(initial_max)) / @as(f32, @floatFromInt(initial_min));
+    const final_imbalance: f32 = if (final_min == 0) @floatFromInt(final_max) else @as(f32, @floatFromInt(final_max)) / @as(f32, @floatFromInt(final_min));
 
-    std.debug.print("Load Balance Improvement:\n");
+    std.debug.print("Load Balance Improvement:\n", .{});
     std.debug.print("• Initial imbalance ratio: {:.1}\n", .{initial_imbalance});
     std.debug.print("• Final imbalance ratio: {:.1}\n", .{final_imbalance});
 
@@ -511,18 +523,18 @@ fn demonstrateWorkStealing(allocator: std.mem.Allocator) !void {
 
     // Verify all work completed correctly
     var total_work: u32 = 0;
-    for (counters) |*counter| {
-        total_work += counter.load(.Acquire);
+    for (&counters) |*counter| {
+        total_work += counter.load(.acquire);
     }
     std.debug.print("• Total work completed: {} (expected: {})\n", .{ total_work, 20 * 10000 });
 }
 
 fn atomicWork(work_item: *threading.WorkItem) void {
-    const counter = @as(*std.atomic.Atomic(u32), @ptrCast(@alignCast(work_item.data.?)));
+    const counter = @as(*std.atomic.Value(u32), @ptrCast(@alignCast(work_item.data.?)));
 
     // Simulate work by incrementing counter many times
     for (0..10000) |_| {
-        _ = counter.fetchAdd(1, .AcqRel);
+        _ = counter.fetchAdd(1, .acq_rel);
     }
 
     // Add some processing time

@@ -10,14 +10,14 @@
 // 6. Cross-architecture compatibility features
 
 const std = @import("std");
-const gguf = @import("../src/foundation/gguf_format.zig");
+const gguf = @import("zigllm").foundation.gguf_format;
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
-    std.debug.print("=== GGUF Format Demonstration ===\n\n");
+    std.debug.print("=== GGUF Format Demonstration ===\n\n", .{});
 
     // Section 1: GGUF Format Overview
     try demonstrateGGUFOverview();
@@ -40,57 +40,55 @@ pub fn main() !void {
     // Section 7: Memory and Performance Analysis
     try demonstrateMemoryAnalysis();
 
-    std.debug.print("\n=== Demo Complete ===\n");
+    std.debug.print("\n=== Demo Complete ===\n", .{});
 }
 
 fn demonstrateGGUFOverview() !void {
-    std.debug.print("=== GGUF Format Overview ===\n");
+    std.debug.print("=== GGUF Format Overview ===\n", .{});
 
-    std.debug.print("GGUF (GPT-Generated Unified Format) is the standard format for storing\n");
-    std.debug.print("and distributing large language models. It provides:\n\n");
+    std.debug.print("GGUF (GPT-Generated Unified Format) is the standard format for storing\n", .{});
+    std.debug.print("and distributing large language models. It provides:\n\n", .{});
 
-    std.debug.print("🏗️  Structure:\n");
-    std.debug.print("   • Header with magic number and version\n");
-    std.debug.print("   • Key-value metadata with rich type system\n");
-    std.debug.print("   • Tensor information with dimensions and types\n");
-    std.debug.print("   • Binary tensor data with various quantization formats\n\n");
+    std.debug.print("🏗️  Structure:\n", .{});
+    std.debug.print("   • Header with magic number and version\n", .{});
+    std.debug.print("   • Key-value metadata with rich type system\n", .{});
+    std.debug.print("   • Tensor information with dimensions and types\n", .{});
+    std.debug.print("   • Binary tensor data with various quantization formats\n\n", .{});
 
-    std.debug.print("🎯 Key Features:\n");
-    std.debug.print("   • Self-describing format with comprehensive metadata\n");
-    std.debug.print("   • Support for 26+ quantization formats\n");
-    std.debug.print("   • Cross-platform compatibility (endianness handling)\n");
-    std.debug.print("   • Memory-mapped file access for large models\n");
-    std.debug.print("   • Extensible metadata system for model information\n\n");
+    std.debug.print("🎯 Key Features:\n", .{});
+    std.debug.print("   • Self-describing format with comprehensive metadata\n", .{});
+    std.debug.print("   • Support for 26+ quantization formats\n", .{});
+    std.debug.print("   • Cross-platform compatibility (endianness handling)\n", .{});
+    std.debug.print("   • Memory-mapped file access for large models\n", .{});
+    std.debug.print("   • Extensible metadata system for model information\n\n", .{});
 
-    std.debug.print("📊 Format Details:\n");
+    std.debug.print("📊 Format Details:\n", .{});
     std.debug.print("   • Magic Number: 0x{X} ('GGUF')\n", .{gguf.GGUF_MAGIC});
     std.debug.print("   • Current Version: {}\n", .{gguf.GGUF_VERSION});
-    std.debug.print("   • Alignment: 32-byte aligned tensor data\n");
-    std.debug.print("   • Endianness: Little-endian throughout\n\n");
+    std.debug.print("   • Alignment: 32-byte aligned tensor data\n", .{});
+    std.debug.print("   • Endianness: Little-endian throughout\n\n", .{});
 }
 
 fn demonstrateDataTypes() !void {
-    std.debug.print("=== GGUF Data Type System ===\n");
+    std.debug.print("=== GGUF Data Type System ===\n", .{});
 
-    std.debug.print("GGUF supports a rich type system for metadata and tensor data:\n\n");
+    std.debug.print("GGUF supports a rich type system for metadata and tensor data:\n\n", .{});
 
     // Demonstrate metadata value types
-    std.debug.print("🔢 Metadata Value Types:\n");
+    std.debug.print("🔢 Metadata Value Types:\n", .{});
     const gguf_types = [_]gguf.GGUFType{ .uint8, .int8, .uint16, .int16, .uint32, .int32, .float32, .bool, .string, .array, .uint64, .int64, .float64 };
 
     for (gguf_types) |gtype| {
         const size = gtype.size();
-        const size_str = if (size) |s|
-            try std.fmt.allocPrint(std.heap.page_allocator, "{} bytes", .{s})
-        else
-            try std.fmt.allocPrint(std.heap.page_allocator, "variable");
-        defer std.heap.page_allocator.free(size_str);
-
-        std.debug.print("   • {s}: {} bytes\n", .{ @tagName(gtype), size_str });
+        if (size) |s| {
+            std.debug.print("   • {s}: {d} bytes\n", .{ @tagName(gtype), s });
+        } else {
+            std.debug.print("   • {s}: variable size\n", .{@tagName(gtype)});
+        }
     }
 
     // Demonstrate tensor quantization types
-    std.debug.print("\n🧮 Tensor Quantization Types:\n");
+    std.debug.print("\n🧮 Tensor Quantization Types:\n", .{});
     const tensor_types = [_]gguf.GGMLType{ .f32, .f16, .bf16, .q4_0, .q4_1, .q8_0, .q4_k, .q5_k, .q6_k, .iq2_xxs, .iq3_s, .iq4_nl };
 
     for (tensor_types) |ttype| {
@@ -101,17 +99,17 @@ fn demonstrateDataTypes() !void {
         });
     }
 
-    std.debug.print("\n💡 Type System Benefits:\n");
-    std.debug.print("   • Strongly typed metadata prevents interpretation errors\n");
-    std.debug.print("   • Rich quantization support for model compression\n");
-    std.debug.print("   • Extensible design for future quantization formats\n");
-    std.debug.print("   • Self-documenting with built-in type information\n\n");
+    std.debug.print("\n💡 Type System Benefits:\n", .{});
+    std.debug.print("   • Strongly typed metadata prevents interpretation errors\n", .{});
+    std.debug.print("   • Rich quantization support for model compression\n", .{});
+    std.debug.print("   • Extensible design for future quantization formats\n", .{});
+    std.debug.print("   • Self-documenting with built-in type information\n\n", .{});
 }
 
 fn demonstrateQuantizationFormats() !void {
-    std.debug.print("=== Quantization Format Analysis ===\n");
+    std.debug.print("=== Quantization Format Analysis ===\n", .{});
 
-    std.debug.print("GGUF supports extensive quantization formats for model compression:\n\n");
+    std.debug.print("GGUF supports extensive quantization formats for model compression:\n\n", .{});
 
     // Analyze compression ratios
     const test_elements: u64 = 1_000_000; // 1M elements for comparison
@@ -158,16 +156,16 @@ fn demonstrateQuantizationFormats() !void {
         std.debug.print("             {s}\n", .{fmt.description});
     }
 
-    std.debug.print("\n🎯 Quantization Strategy Guidelines:\n");
-    std.debug.print("   • Use Q4_K or Q5_K for best quality/size balance\n");
-    std.debug.print("   • Use Q8_0 when quality is critical\n");
-    std.debug.print("   • Use IQ formats for extreme compression\n");
-    std.debug.print("   • Keep embeddings and output layers less quantized\n");
-    std.debug.print("   • Use F16 for attention weights if memory allows\n\n");
+    std.debug.print("\n🎯 Quantization Strategy Guidelines:\n", .{});
+    std.debug.print("   • Use Q4_K or Q5_K for best quality/size balance\n", .{});
+    std.debug.print("   • Use Q8_0 when quality is critical\n", .{});
+    std.debug.print("   • Use IQ formats for extreme compression\n", .{});
+    std.debug.print("   • Keep embeddings and output layers less quantized\n", .{});
+    std.debug.print("   • Use F16 for attention weights if memory allows\n\n", .{});
 }
 
 fn demonstrateMetadataSystem(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== Metadata System Demonstration ===\n");
+    std.debug.print("=== Metadata System Demonstration ===\n", .{});
 
     // Create a sample GGUF file structure with metadata
     var gguf_file = gguf.GGUFFile.init(allocator);
@@ -176,7 +174,7 @@ fn demonstrateMetadataSystem(allocator: std.mem.Allocator) !void {
     // Populate with typical LLaMA model metadata
     try addSampleMetadata(&gguf_file, allocator);
 
-    std.debug.print("Sample model metadata structure:\n\n");
+    std.debug.print("Sample model metadata structure:\n\n", .{});
 
     // Demonstrate metadata categories
     const categories = [_]struct {
@@ -217,16 +215,16 @@ fn demonstrateMetadataSystem(allocator: std.mem.Allocator) !void {
 
         for (category.examples) |example| {
             if (gguf_file.getMetadata(example)) |value| {
-                std.debug.print("   • {s} = {}\n", .{ example, value });
+                std.debug.print("   • {s} = {f}\n", .{ example, value });
             } else {
                 std.debug.print("   • {s} = <not set>\n", .{example});
             }
         }
-        std.debug.print("\n");
+        std.debug.print("\n", .{});
     }
 
     // Demonstrate metadata validation and extraction
-    std.debug.print("🔍 Metadata Validation:\n");
+    std.debug.print("🔍 Metadata Validation:\n", .{});
     const arch = gguf_file.getMetadataString("general.architecture");
     if (arch) |architecture| {
         std.debug.print("   ✓ Architecture: {s}\n", .{architecture});
@@ -236,18 +234,18 @@ fn demonstrateMetadataSystem(allocator: std.mem.Allocator) !void {
         const block_count = gguf_file.getMetadataInt("llama.block_count", u32);
 
         if (ctx_len != null and embd_len != null and block_count != null) {
-            std.debug.print("   ✓ Valid model configuration detected\n");
+            std.debug.print("   ✓ Valid model configuration detected\n", .{});
             std.debug.print("   • Context length: {} tokens\n", .{ctx_len.?});
             std.debug.print("   • Embedding dimensions: {}\n", .{embd_len.?});
             std.debug.print("   • Transformer blocks: {}\n", .{block_count.?});
         } else {
-            std.debug.print("   ⚠ Incomplete model configuration\n");
+            std.debug.print("   ⚠ Incomplete model configuration\n", .{});
         }
     } else {
-        std.debug.print("   ✗ Unknown or missing architecture\n");
+        std.debug.print("   ✗ Unknown or missing architecture\n", .{});
     }
 
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 }
 
 fn addSampleMetadata(gguf_file: *gguf.GGUFFile, allocator: std.mem.Allocator) !void {
@@ -276,7 +274,7 @@ fn addSampleMetadata(gguf_file: *gguf.GGUFFile, allocator: std.mem.Allocator) !v
 }
 
 fn demonstrateTensorManagement(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== Tensor Management Demonstration ===\n");
+    std.debug.print("=== Tensor Management Demonstration ===\n", .{});
 
     // Create sample tensor information
     var gguf_file = gguf.GGUFFile.init(allocator);
@@ -284,7 +282,7 @@ fn demonstrateTensorManagement(allocator: std.mem.Allocator) !void {
 
     try createSampleTensors(&gguf_file, allocator);
 
-    std.debug.print("Sample model tensor structure:\n\n");
+    std.debug.print("Sample model tensor structure:\n\n", .{});
 
     // Analyze tensor distribution
     var layer_counts = std.HashMap([]const u8, u32, std.hash_map.StringContext, std.hash_map.default_max_load_percentage).init(allocator);
@@ -316,17 +314,17 @@ fn demonstrateTensorManagement(allocator: std.mem.Allocator) !void {
         try layer_counts.put(category, current_count + 1);
     }
 
-    std.debug.print("📊 Tensor Statistics:\n");
+    std.debug.print("📊 Tensor Statistics:\n", .{});
     std.debug.print("   • Total Tensors: {}\n", .{gguf_file.tensors.len});
     std.debug.print("   • Total Size: {:.1} MB\n", .{@as(f64, @floatFromInt(total_size)) / 1_048_576.0});
 
-    std.debug.print("\n🏷️  Tensor Categories:\n");
+    std.debug.print("\n🏷️  Tensor Categories:\n", .{});
     var category_iter = layer_counts.iterator();
     while (category_iter.next()) |entry| {
         std.debug.print("   • {s}: {} tensors\n", .{ entry.key_ptr.*, entry.value_ptr.* });
     }
 
-    std.debug.print("\n🔢 Quantization Distribution:\n");
+    std.debug.print("\n🔢 Quantization Distribution:\n", .{});
     var type_iter = type_counts.iterator();
     while (type_iter.next()) |entry| {
         if (entry.value.* > 0) {
@@ -335,7 +333,7 @@ fn demonstrateTensorManagement(allocator: std.mem.Allocator) !void {
     }
 
     // Demonstrate tensor lookup and analysis
-    std.debug.print("\n🔍 Sample Tensor Analysis:\n");
+    std.debug.print("\n🔍 Sample Tensor Analysis:\n", .{});
     const sample_tensors = [_][]const u8{
         "token_embd.weight",
         "blk.0.attn_q.weight",
@@ -348,18 +346,18 @@ fn demonstrateTensorManagement(allocator: std.mem.Allocator) !void {
         if (gguf_file.getTensor(tensor_name)) |tensor| {
             std.debug.print("   • {s}:\n", .{tensor_name});
             std.debug.print("     - Type: {s}\n", .{tensor.type.toString()});
-            std.debug.print("     - Dimensions: [");
+            std.debug.print("     - Dimensions: [", .{});
             for (tensor.dimensions, 0..) |dim, i| {
-                if (i > 0) std.debug.print(", ");
+                if (i > 0) std.debug.print(", ", .{});
                 std.debug.print("{}", .{dim});
             }
-            std.debug.print("]\n");
+            std.debug.print("]\n", .{});
             std.debug.print("     - Elements: {}\n", .{tensor.elementCount()});
             std.debug.print("     - Size: {:.1} MB\n", .{@as(f64, @floatFromInt(tensor.sizeInBytes())) / 1_048_576.0});
         }
     }
 
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 }
 
 fn createSampleTensors(gguf_file: *gguf.GGUFFile, allocator: std.mem.Allocator) !void {
@@ -383,13 +381,17 @@ fn createSampleTensors(gguf_file: *gguf.GGUFFile, allocator: std.mem.Allocator) 
         .{ .name = "blk.0.ffn_down.weight", .dims = &[_]u64{ 11008, 4096 }, .tensor_type = .q4_k },
     };
 
-    gguf_file.tensors = try allocator.alloc(gguf.GGUFTensorInfo, tensor_info.len * 32 + 3); // 32 layers + 3 global tensors
+    // 3 global tensors plus the 9 per-layer tensors replicated for 32 layers.
+    // (Sizing this as tensor_info.len * 32 + 3 left 96 entries uninitialised.)
+    const n_global = 3;
+    const n_layers = 32;
+    gguf_file.tensors = try allocator.alloc(gguf.GGUFTensorInfo, n_global + (tensor_info.len - n_global) * n_layers);
 
     var tensor_idx: usize = 0;
     var current_offset: u64 = 0;
 
     // Global tensors
-    for (tensor_info[0..3]) |info| {
+    for (tensor_info[0..n_global]) |info| {
         gguf_file.tensors[tensor_idx] = gguf.GGUFTensorInfo{
             .name = try allocator.dupe(u8, info.name),
             .n_dims = @intCast(info.dims.len),
@@ -402,8 +404,8 @@ fn createSampleTensors(gguf_file: *gguf.GGUFFile, allocator: std.mem.Allocator) 
     }
 
     // Layer tensors (replicate for 32 layers)
-    for (0..32) |layer| {
-        for (tensor_info[3..]) |info| {
+    for (0..n_layers) |layer| {
+        for (tensor_info[n_global..]) |info| {
             const layer_name = try std.fmt.allocPrint(allocator, "blk.{}.{s}", .{ layer, info.name[6..] }); // Remove "blk.0."
 
             gguf_file.tensors[tensor_idx] = gguf.GGUFTensorInfo{
@@ -420,7 +422,7 @@ fn createSampleTensors(gguf_file: *gguf.GGUFFile, allocator: std.mem.Allocator) 
 }
 
 fn demonstrateFileStructure(allocator: std.mem.Allocator) !void {
-    std.debug.print("=== GGUF File Structure Analysis ===\n");
+    std.debug.print("=== GGUF File Structure Analysis ===\n", .{});
 
     // Create a complete mock GGUF structure
     var gguf_file = gguf.GGUFFile.init(allocator);
@@ -477,7 +479,7 @@ fn demonstrateFileStructure(allocator: std.mem.Allocator) !void {
 
     const total_file_size = data_offset + total_tensor_size;
 
-    std.debug.print("📋 File Structure Breakdown:\n");
+    std.debug.print("📋 File Structure Breakdown:\n", .{});
     std.debug.print("   • Header: {} bytes\n", .{header_size});
     std.debug.print("   • Metadata: {} bytes ({} keys)\n", .{ metadata_size, gguf_file.header.metadata_kv_count });
     std.debug.print("   • Tensor Info: {} bytes ({} tensors)\n", .{ tensor_info_size, gguf_file.header.tensor_count });
@@ -488,24 +490,24 @@ fn demonstrateFileStructure(allocator: std.mem.Allocator) !void {
     const overhead = @as(f64, @floatFromInt(data_offset)) / @as(f64, @floatFromInt(total_file_size)) * 100.0;
     std.debug.print("   • Metadata Overhead: {:.2}%\n", .{overhead});
 
-    std.debug.print("\n🔍 Structure Validation:\n");
+    std.debug.print("\n🔍 Structure Validation:\n", .{});
     try gguf_file.header.validate();
     std.debug.print("   ✓ Valid GGUF magic number: 0x{X}\n", .{gguf_file.header.magic});
     std.debug.print("   ✓ Supported version: {}\n", .{gguf_file.header.version});
-    std.debug.print("   ✓ Data alignment: 32-byte boundary\n");
-    std.debug.print("   ✓ Little-endian format confirmed\n");
+    std.debug.print("   ✓ Data alignment: 32-byte boundary\n", .{});
+    std.debug.print("   ✓ Little-endian format confirmed\n", .{});
 
-    std.debug.print("\n📊 Efficiency Analysis:\n");
-    std.debug.print("   • Compression efficiency: High (quantized tensors)\n");
-    std.debug.print("   • Memory mapping friendly: Yes (aligned data)\n");
-    std.debug.print("   • Streaming compatible: Yes (sequential structure)\n");
-    std.debug.print("   • Cross-platform: Yes (standardized endianness)\n\n");
+    std.debug.print("\n📊 Efficiency Analysis:\n", .{});
+    std.debug.print("   • Compression efficiency: High (quantized tensors)\n", .{});
+    std.debug.print("   • Memory mapping friendly: Yes (aligned data)\n", .{});
+    std.debug.print("   • Streaming compatible: Yes (sequential structure)\n", .{});
+    std.debug.print("   • Cross-platform: Yes (standardized endianness)\n\n", .{});
 }
 
 fn demonstrateMemoryAnalysis() !void {
-    std.debug.print("=== Memory and Performance Analysis ===\n");
+    std.debug.print("=== Memory and Performance Analysis ===\n", .{});
 
-    std.debug.print("Memory characteristics for different model sizes:\n\n");
+    std.debug.print("Memory characteristics for different model sizes:\n\n", .{});
 
     const model_configs = [_]struct {
         name: []const u8,
@@ -521,11 +523,13 @@ fn demonstrateMemoryAnalysis() !void {
         .{ .name = "LLaMA 65B", .params = "65B", .ctx_len = 4096, .embd_size = 8192, .layers = 80, .heads = 64 },
     };
 
-    std.debug.print("💾 Storage Requirements (with Q4_K quantization):\n");
-    for (model_configs) |config| {
+    // Q4_K weight sizes, reused below for the runtime estimate.
+    var weight_gb: [model_configs.len]f64 = undefined;
+
+    std.debug.print("💾 Storage Requirements (with Q4_K quantization):\n", .{});
+    for (model_configs, 0..) |config, i| {
         // Rough estimation of model size with mixed quantization
         const vocab_size: u64 = 32000;
-        const head_dim = config.embd_size / config.heads;
         const ff_size = config.embd_size * 8 / 3; // Approximate SwiGLU size
 
         // Embeddings (Q4_K)
@@ -544,13 +548,13 @@ fn demonstrateMemoryAnalysis() !void {
 
         const total_size = embd_size + (@as(u64, config.layers) * layer_size) + (config.embd_size * 4); // Final norm
         const size_gb = @as(f64, @floatFromInt(total_size)) / 1_073_741_824.0;
+        weight_gb[i] = size_gb;
 
         std.debug.print("   • {s} ({s}): {:.1} GB\n", .{ config.name, config.params, size_gb });
     }
 
-    std.debug.print("\n⚡ Runtime Memory Requirements:\n");
-    for (model_configs) |config| {
-        const model_memory = 4.2; // Approximate from above, simplified
+    std.debug.print("\n⚡ Runtime Memory Requirements:\n", .{});
+    for (model_configs, weight_gb) |config, model_memory| {
         const kv_cache_memory = calculateKVCacheMemory(config.ctx_len, config.layers, config.heads, config.embd_size / config.heads);
         const activation_memory = calculateActivationMemory(config.ctx_len, config.embd_size);
 
@@ -561,13 +565,13 @@ fn demonstrateMemoryAnalysis() !void {
         std.debug.print("     - Total runtime: {:.2} GB\n", .{model_memory + (kv_cache_memory + activation_memory) / 1_073_741_824.0});
     }
 
-    std.debug.print("\n🚀 Performance Optimizations:\n");
-    std.debug.print("   • Memory mapping: Reduces loading time and RAM usage\n");
-    std.debug.print("   • Quantization: 2-8x model size reduction with minimal quality loss\n");
-    std.debug.print("   • KV caching: Eliminates redundant attention computation\n");
-    std.debug.print("   • SIMD operations: Leverages CPU vector instructions\n");
-    std.debug.print("   • Block-based processing: Improves cache locality\n");
-    std.debug.print("   • Tensor alignment: Optimizes memory access patterns\n\n");
+    std.debug.print("\n🚀 Performance Optimizations:\n", .{});
+    std.debug.print("   • Memory mapping: Reduces loading time and RAM usage\n", .{});
+    std.debug.print("   • Quantization: 2-8x model size reduction with minimal quality loss\n", .{});
+    std.debug.print("   • KV caching: Eliminates redundant attention computation\n", .{});
+    std.debug.print("   • SIMD operations: Leverages CPU vector instructions\n", .{});
+    std.debug.print("   • Block-based processing: Improves cache locality\n", .{});
+    std.debug.print("   • Tensor alignment: Optimizes memory access patterns\n\n", .{});
 }
 
 fn calculateQuantizedSize(elements: u64, qtype: gguf.GGMLType) u64 {

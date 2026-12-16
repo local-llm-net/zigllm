@@ -1,24 +1,24 @@
 const std = @import("std");
-const perplexity = @import("../src/evaluation/perplexity.zig");
+const perplexity = @import("zigllm").evaluation.perplexity;
 const PerplexityConfig = perplexity.PerplexityConfig;
 const PerplexityEvaluator = perplexity.PerplexityEvaluator;
 const EvaluationDataset = perplexity.EvaluationDataset;
 const BenchmarkSuite = perplexity.BenchmarkSuite;
 const PerplexityUtils = perplexity.PerplexityUtils;
 const StandardBenchmarks = perplexity.StandardBenchmarks;
-const models = @import("../src/models/llama.zig");
+const models = @import("zigllm").models.llama;
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
-    std.debug.print("🎯 ZigLlama Perplexity Evaluation & Benchmark Suite Demo\n");
-    std.debug.print("=======================================================\n\n");
+    std.debug.print("🎯 ZigLlama Perplexity Evaluation & Benchmark Suite Demo\n", .{});
+    std.debug.print("=======================================================\n\n", .{});
 
     // Demo 1: Basic Perplexity Configuration
-    std.debug.print("📋 1. Perplexity Configuration Options\n");
-    std.debug.print("=======================================\n");
+    std.debug.print("📋 1. Perplexity Configuration Options\n", .{});
+    std.debug.print("=======================================\n", .{});
 
     const configs = [_]struct { name: []const u8, config: PerplexityConfig }{
         .{
@@ -61,14 +61,14 @@ pub fn main() !void {
         std.debug.print("   Sliding window: {d}\n", .{cfg.config.sliding_window});
         std.debug.print("   Window overlap: {d}\n", .{cfg.config.window_overlap});
         std.debug.print("   Batch size: {d}\n", .{cfg.config.batch_size});
-        std.debug.print("   Temperature: {d:.1f}\n", .{cfg.config.temperature});
+        std.debug.print("   Temperature: {d:.1}\n", .{cfg.config.temperature});
         std.debug.print("   Use log probs: {}\n", .{cfg.config.use_log_probs});
         std.debug.print("   Verbose: {}\n\n", .{cfg.config.verbose});
     }
 
     // Demo 2: Dataset Creation and Management
-    std.debug.print("📊 2. Evaluation Dataset Creation\n");
-    std.debug.print("==================================\n");
+    std.debug.print("📊 2. Evaluation Dataset Creation\n", .{});
+    std.debug.print("==================================\n", .{});
 
     const sample_texts = [_][]const u8{
         "The quick brown fox jumps over the lazy dog. This pangram contains all letters of the alphabet.",
@@ -106,32 +106,32 @@ pub fn main() !void {
     };
     defer demo_dataset.deinit(allocator);
 
-    std.debug.print("📝 Created demo dataset:\n");
+    std.debug.print("📝 Created demo dataset:\n", .{});
     std.debug.print("   Sequences: {d}\n", .{demo_dataset.sequences.len});
-    std.debug.print("   Average length: {d:.1f} characters\n", .{calculateAverageLength(demo_dataset.sequences)});
-    std.debug.print("   Domains: general, technical\n");
-    std.debug.print("   Difficulty range: 0.3 - 0.8\n\n");
+    std.debug.print("   Average length: {d:.1} characters\n", .{calculateAverageLength(demo_dataset.sequences)});
+    std.debug.print("   Domains: general, technical\n", .{});
+    std.debug.print("   Difficulty range: 0.3 - 0.8\n\n", .{});
 
     // Show sample sequences
-    std.debug.print("📄 Sample sequences:\n");
+    std.debug.print("📄 Sample sequences:\n", .{});
     for (demo_dataset.sequences[0..3], 0..) |seq, i| {
         const truncated = if (seq.len > 80) seq[0..80] else seq;
         std.debug.print("   {d}. {s}{s}\n", .{ i + 1, truncated, if (seq.len > 80) "..." else "" });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Demo 3: Mathematical Foundations
-    std.debug.print("🔬 3. Perplexity Mathematics Demonstration\n");
-    std.debug.print("===========================================\n");
+    std.debug.print("🔬 3. Perplexity Mathematics Demonstration\n", .{});
+    std.debug.print("===========================================\n", .{});
 
     const example_log_probs = [_]f64{ -1.5, -2.0, -1.8, -2.2, -1.6, -2.5, -1.9, -2.1 };
 
-    std.debug.print("📈 Example log probabilities: ");
+    std.debug.print("📈 Example log probabilities: ", .{});
     for (example_log_probs, 0..) |log_prob, i| {
-        std.debug.print("{d:.1f}", .{log_prob});
-        if (i < example_log_probs.len - 1) std.debug.print(", ");
+        std.debug.print("{d:.1}", .{log_prob});
+        if (i < example_log_probs.len - 1) std.debug.print(", ", .{});
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     var total_log_prob: f64 = 0;
     for (example_log_probs) |log_prob| {
@@ -141,52 +141,52 @@ pub fn main() !void {
     const avg_log_prob = total_log_prob / @as(f64, @floatFromInt(example_log_probs.len));
     const log_perplexity = -avg_log_prob;
     const perplexity_value = std.math.exp(log_perplexity);
-    const bits_per_token = log_perplexity / std.math.ln(2.0);
+    const bits_per_token = log_perplexity / std.math.ln2;
 
-    std.debug.print("🧮 Calculations:\n");
-    std.debug.print("   Average log probability: {d:.3f}\n", .{avg_log_prob});
-    std.debug.print("   Log perplexity: {d:.3f}\n", .{log_perplexity});
-    std.debug.print("   Perplexity: {d:.2f}\n", .{perplexity_value});
-    std.debug.print("   Bits per token: {d:.2f}\n", .{bits_per_token});
+    std.debug.print("🧮 Calculations:\n", .{});
+    std.debug.print("   Average log probability: {d:.3}\n", .{avg_log_prob});
+    std.debug.print("   Log perplexity: {d:.3}\n", .{log_perplexity});
+    std.debug.print("   Perplexity: {d:.2}\n", .{perplexity_value});
+    std.debug.print("   Bits per token: {d:.2}\n", .{bits_per_token});
     std.debug.print("   Interpretation: {s}\n\n", .{interpretPerplexity(perplexity_value)});
 
     // Demo 4: Temperature Effects
-    std.debug.print("🌡️  4. Temperature Scaling Effects\n");
-    std.debug.print("===================================\n");
+    std.debug.print("🌡️  4. Temperature Scaling Effects\n", .{});
+    std.debug.print("===================================\n", .{});
 
     const base_log_prob = -2.0;
     const temperatures = [_]f32{ 0.1, 0.5, 1.0, 1.5, 2.0 };
 
-    std.debug.print("🎚️  Temperature scaling (base log prob: {d:.1f}):\n", .{base_log_prob});
+    std.debug.print("🎚️  Temperature scaling (base log prob: {d:.1}):\n", .{base_log_prob});
     for (temperatures) |temp| {
         const scaled_log_prob = base_log_prob / temp;
         const scaled_perplexity = std.math.exp(-scaled_log_prob);
-        std.debug.print("   T={d:.1f}: log_prob={d:.2f}, perplexity={d:.1f} ({s})\n", .{
+        std.debug.print("   T={d:.1}: log_prob={d:.2}, perplexity={d:.1} ({s})\n", .{
             temp,
             scaled_log_prob,
             scaled_perplexity,
             if (temp < 1.0) "sharper" else if (temp > 1.0) "softer" else "baseline",
         });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Demo 5: Confidence Intervals
-    std.debug.print("📊 5. Statistical Analysis\n");
-    std.debug.print("===========================\n");
+    std.debug.print("📊 5. Statistical Analysis\n", .{});
+    std.debug.print("===========================\n", .{});
 
     const sequence_perplexities = [_]f64{ 8.5, 12.3, 9.7, 15.2, 11.1, 7.8, 13.6, 10.4, 14.8, 9.2, 12.7, 8.9 };
 
-    std.debug.print("📋 Sample sequence perplexities:\n");
+    std.debug.print("📋 Sample sequence perplexities:\n", .{});
     for (sequence_perplexities, 0..) |perp, i| {
-        if (i % 6 == 0) std.debug.print("   ");
-        std.debug.print("{d:.1f}", .{perp});
+        if (i % 6 == 0) std.debug.print("   ", .{});
+        std.debug.print("{d:.1}", .{perp});
         if (i % 6 == 5) {
-            std.debug.print("\n");
+            std.debug.print("\n", .{});
         } else if (i < sequence_perplexities.len - 1) {
-            std.debug.print("  ");
+            std.debug.print("  ", .{});
         }
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Calculate statistics
     var sum: f64 = 0;
@@ -203,15 +203,15 @@ pub fn main() !void {
     const interval_95 = PerplexityUtils.calculateConfidenceInterval(&sequence_perplexities, 0.95);
     const interval_90 = PerplexityUtils.calculateConfidenceInterval(&sequence_perplexities, 0.90);
 
-    std.debug.print("📈 Statistical Summary:\n");
-    std.debug.print("   Mean: {d:.2f}\n", .{mean});
-    std.debug.print("   Standard deviation: {d:.2f}\n", .{std_dev});
-    std.debug.print("   95% confidence interval: [{d:.1f}, {d:.1f}]\n", .{ interval_95.lower, interval_95.upper });
-    std.debug.print("   90% confidence interval: [{d:.1f}, {d:.1f}]\n\n", .{ interval_90.lower, interval_90.upper });
+    std.debug.print("📈 Statistical Summary:\n", .{});
+    std.debug.print("   Mean: {d:.2}\n", .{mean});
+    std.debug.print("   Standard deviation: {d:.2}\n", .{std_dev});
+    std.debug.print("   95% confidence interval: [{d:.1}, {d:.1}]\n", .{ interval_95.lower, interval_95.upper });
+    std.debug.print("   90% confidence interval: [{d:.1}, {d:.1}]\n\n", .{ interval_90.lower, interval_90.upper });
 
     // Demo 6: Sliding Window Analysis
-    std.debug.print("🪟 6. Sliding Window Evaluation\n");
-    std.debug.print("================================\n");
+    std.debug.print("🪟 6. Sliding Window Evaluation\n", .{});
+    std.debug.print("================================\n", .{});
 
     const long_sequence_length = 2500;
     const window_configs = [_]struct { window: usize, overlap: usize }{
@@ -226,13 +226,13 @@ pub fn main() !void {
 
         std.debug.print("🪟 Window={d}, Overlap={d}:\n", .{ cfg.window, cfg.overlap });
         std.debug.print("   Number of windows: {d}\n", .{num_windows});
-        std.debug.print("   Sequence coverage: {d:.1f}%\n", .{coverage * 100});
+        std.debug.print("   Sequence coverage: {d:.1}%\n", .{coverage * 100});
         std.debug.print("   Effective tokens/window: {d}\n\n", .{cfg.window - cfg.overlap});
     }
 
     // Demo 7: Standard Benchmarks
-    std.debug.print("🏆 7. Standard Benchmark Datasets\n");
-    std.debug.print("==================================\n");
+    std.debug.print("🏆 7. Standard Benchmark Datasets\n", .{});
+    std.debug.print("==================================\n", .{});
 
     const benchmarks = [_]struct { id: []const u8, description: []const u8, typical_perplexity: []const u8 }{
         .{ .id = StandardBenchmarks.WIKITEXT_103, .description = "Wikipedia articles (long-form)", .typical_perplexity = "15-25" },
@@ -243,7 +243,7 @@ pub fn main() !void {
         .{ .id = StandardBenchmarks.SYNTHETIC_LARGE, .description = "Generated evaluation data (large)", .typical_perplexity = "6-10" },
     };
 
-    std.debug.print("📚 Standard evaluation benchmarks:\n");
+    std.debug.print("📚 Standard evaluation benchmarks:\n", .{});
     for (benchmarks) |benchmark| {
         std.debug.print("   • {s}\n", .{benchmark.id});
         std.debug.print("     Description: {s}\n", .{benchmark.description});
@@ -251,8 +251,8 @@ pub fn main() !void {
     }
 
     // Demo 8: Result Comparison
-    std.debug.print("⚖️  8. Model Comparison Analysis\n");
-    std.debug.print("=================================\n");
+    std.debug.print("⚖️  8. Model Comparison Analysis\n", .{});
+    std.debug.print("=================================\n", .{});
 
     // Simulate two model results for comparison
     const model_a_perplexity = 12.5;
@@ -266,17 +266,17 @@ pub fn main() !void {
 
     const comparison = PerplexityUtils.compareResults(mock_result_a, mock_result_b);
 
-    std.debug.print("🔍 Comparison Results:\n");
-    std.debug.print("   Model A perplexity: {d:.2f}\n", .{mock_result_a.perplexity});
-    std.debug.print("   Model B perplexity: {d:.2f}\n", .{mock_result_b.perplexity});
-    std.debug.print("   Absolute difference: {d:.2f}\n", .{comparison.absolute_difference});
-    std.debug.print("   Relative difference: {d:.1f}%\n", .{comparison.relative_difference * 100});
+    std.debug.print("🔍 Comparison Results:\n", .{});
+    std.debug.print("   Model A perplexity: {d:.2}\n", .{mock_result_a.perplexity});
+    std.debug.print("   Model B perplexity: {d:.2}\n", .{mock_result_b.perplexity});
+    std.debug.print("   Absolute difference: {d:.2}\n", .{comparison.absolute_difference});
+    std.debug.print("   Relative difference: {d:.1}%\n", .{comparison.relative_difference * 100});
     std.debug.print("   Better model: {s}\n", .{if (comparison.better_result == .First) "Model A" else "Model B"});
     std.debug.print("   Statistically significant: {}\n\n", .{comparison.is_statistically_significant});
 
     // Demo 9: Performance Metrics
-    std.debug.print("⏱️  9. Performance and Efficiency Metrics\n");
-    std.debug.print("=========================================\n");
+    std.debug.print("⏱️  9. Performance and Efficiency Metrics\n", .{});
+    std.debug.print("=========================================\n", .{});
 
     const performance_scenarios = [_]struct { name: []const u8, tokens: usize, time_ms: u64 }{
         .{ .name = "Small model (125M)", .tokens = 1000, .time_ms = 150 },
@@ -285,20 +285,20 @@ pub fn main() !void {
         .{ .name = "Batch processing", .tokens = 5000, .time_ms = 1200 },
     };
 
-    std.debug.print("🚀 Processing Speed Analysis:\n");
+    std.debug.print("🚀 Processing Speed Analysis:\n", .{});
     for (performance_scenarios) |scenario| {
         const tokens_per_second = (@as(f64, @floatFromInt(scenario.tokens)) * 1000.0) / @as(f64, @floatFromInt(scenario.time_ms));
         const ms_per_token = @as(f64, @floatFromInt(scenario.time_ms)) / @as(f64, @floatFromInt(scenario.tokens));
 
         std.debug.print("   • {s}:\n", .{scenario.name});
-        std.debug.print("     Tokens/second: {d:.1f}\n", .{tokens_per_second});
-        std.debug.print("     ms/token: {d:.2f}\n", .{ms_per_token});
+        std.debug.print("     Tokens/second: {d:.1}\n", .{tokens_per_second});
+        std.debug.print("     ms/token: {d:.2}\n", .{ms_per_token});
         std.debug.print("     Total time: {d}ms for {d} tokens\n\n", .{ scenario.time_ms, scenario.tokens });
     }
 
     // Demo 10: Best Practices and Recommendations
-    std.debug.print("💡 10. Best Practices & Recommendations\n");
-    std.debug.print("========================================\n");
+    std.debug.print("💡 10. Best Practices & Recommendations\n", .{});
+    std.debug.print("========================================\n", .{});
 
     const recommendations = [_][]const u8{
         "Use log probabilities for numerical stability with long sequences",
@@ -313,25 +313,25 @@ pub fn main() !void {
         "Document evaluation configuration for reproducibility",
     };
 
-    std.debug.print("📝 Evaluation Best Practices:\n");
+    std.debug.print("📝 Evaluation Best Practices:\n", .{});
     for (recommendations, 0..) |rec, i| {
-        std.debug.print("   {d:2d}. {s}\n", .{ i + 1, rec });
+        std.debug.print("   {d:2}. {s}\n", .{ i + 1, rec });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Final summary
-    std.debug.print("🎉 Demo Complete - ZigLlama Perplexity Suite\n");
-    std.debug.print("============================================\n");
-    std.debug.print("✨ Key Features Demonstrated:\n");
-    std.debug.print("   • Comprehensive perplexity evaluation\n");
-    std.debug.print("   • Statistical analysis with confidence intervals\n");
-    std.debug.print("   • Sliding window processing for long sequences\n");
-    std.debug.print("   • Temperature scaling effects\n");
-    std.debug.print("   • Model comparison and significance testing\n");
-    std.debug.print("   • Standard benchmark dataset integration\n");
-    std.debug.print("   • Performance metrics and optimization\n");
-    std.debug.print("   • Production-ready evaluation pipeline\n\n");
-    std.debug.print("🦙 ZigLlama: Educational AI with Professional Evaluation Tools ✨\n");
+    std.debug.print("🎉 Demo Complete - ZigLlama Perplexity Suite\n", .{});
+    std.debug.print("============================================\n", .{});
+    std.debug.print("✨ Key Features Demonstrated:\n", .{});
+    std.debug.print("   • Comprehensive perplexity evaluation\n", .{});
+    std.debug.print("   • Statistical analysis with confidence intervals\n", .{});
+    std.debug.print("   • Sliding window processing for long sequences\n", .{});
+    std.debug.print("   • Temperature scaling effects\n", .{});
+    std.debug.print("   • Model comparison and significance testing\n", .{});
+    std.debug.print("   • Standard benchmark dataset integration\n", .{});
+    std.debug.print("   • Performance metrics and optimization\n", .{});
+    std.debug.print("   • Production-ready evaluation pipeline\n\n", .{});
+    std.debug.print("🦙 ZigLlama: Educational AI with Professional Evaluation Tools ✨\n", .{});
 }
 
 fn calculateAverageLength(sequences: []const []const u8) f64 {
@@ -370,7 +370,7 @@ fn createMockResult(allocator: std.mem.Allocator, perplexity_value: f64, num_tok
     const sequence_perplexities = try allocator.alloc(f64, 1);
 
     // Fill with consistent values based on perplexity
-    const log_perplexity = std.math.ln(perplexity_value);
+    const log_perplexity = @log(perplexity_value);
     const avg_log_prob = -log_perplexity;
 
     for (token_log_probs) |*log_prob| {
@@ -381,8 +381,8 @@ fn createMockResult(allocator: std.mem.Allocator, perplexity_value: f64, num_tok
     return perplexity.PerplexityResult{
         .perplexity = perplexity_value,
         .log_perplexity = log_perplexity,
-        .bits_per_char = log_perplexity / std.math.ln(2.0) * @as(f64, @floatFromInt(num_tokens)) / @as(f64, @floatFromInt(num_chars)),
-        .bits_per_token = log_perplexity / std.math.ln(2.0),
+        .bits_per_char = log_perplexity / std.math.ln2 * @as(f64, @floatFromInt(num_tokens)) / @as(f64, @floatFromInt(num_chars)),
+        .bits_per_token = log_perplexity / std.math.ln2,
         .total_tokens = num_tokens,
         .total_chars = num_chars,
         .token_log_probs = token_log_probs,
