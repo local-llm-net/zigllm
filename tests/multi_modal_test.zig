@@ -3,7 +3,9 @@ const testing = std.testing;
 const print = std.debug.print;
 const expectEqual = testing.expectEqual;
 const expect = testing.expect;
-const allocator = testing.allocator;
+
+const MultiModal = @import("zigllm").models.multi_modal;
+const Matrix = MultiModal.Matrix;
 
 test "multi-modal configuration creation" {
     const allocator = testing.allocator;
@@ -83,7 +85,7 @@ test "patch embedding initialization and forward pass" {
         val.* = @as(f32, @floatFromInt(i % 100)) / 100.0;
     }
 
-    const embeddings = patch_embed.forward(patches, allocator, null) catch |err| {
+    const embeddings = patch_embed.forward(patches, allocator) catch |err| {
         print("Error in patch embedding forward pass: {}\n", .{err});
         return err;
     };
@@ -221,7 +223,7 @@ test "MLP forward pass" {
         val.* = @as(f32, @floatFromInt(i % 100)) / 100.0 - 0.5;
     }
 
-    const output = mlp.forward(input, allocator, null) catch |err| {
+    const output = mlp.forward(input, allocator) catch |err| {
         print("Error in MLP forward pass: {}\n", .{err});
         return err;
     };
@@ -265,7 +267,7 @@ test "multi-modal projection layers" {
             val.* = @as(f32, @floatFromInt(i % 100)) / 100.0;
         }
 
-        const projected = linear_proj.forward(vision_features, allocator, null) catch |err| {
+        const projected = linear_proj.forward(vision_features, allocator) catch |err| {
             print("Error in linear projection forward pass: {}\n", .{err});
             return err;
         };
@@ -298,7 +300,7 @@ test "multi-modal projection layers" {
             val.* = @as(f32, @floatFromInt(i % 100)) / 100.0;
         }
 
-        const projected = mlp_proj.forward(vision_features, allocator, null) catch |err| {
+        const projected = mlp_proj.forward(vision_features, allocator) catch |err| {
             print("Error in MLP projection forward pass: {}\n", .{err});
             return err;
         };
@@ -329,7 +331,7 @@ test "multi-modal projection layers" {
             val.* = @as(f32, @floatFromInt(i % 100)) / 100.0;
         }
 
-        const projected = gated_proj.forward(vision_features, allocator, null) catch |err| {
+        const projected = gated_proj.forward(vision_features, allocator) catch |err| {
             print("Error in gated projection forward pass: {}\n", .{err});
             return err;
         };
@@ -371,7 +373,7 @@ test "vision transformer full model" {
         val.* = (@as(f32, @floatFromInt(i % 256)) / 255.0 - 0.5) * 2.0; // Normalized to [-1, 1]
     }
 
-    const output = vit.forward(images, allocator, null) catch |err| {
+    const output = vit.forward(images, allocator) catch |err| {
         print("Error in Vision Transformer forward pass: {}\n", .{err});
         return err;
     };
@@ -432,7 +434,7 @@ test "multi-modal model integration" {
         val.* = (@as(f32, @floatFromInt(i % 256)) / 255.0 - 0.5) * 2.0;
     }
 
-    const encoded_features = model.encodeImages(images, allocator, null) catch |err| {
+    const encoded_features = model.encodeImages(images, allocator) catch |err| {
         print("Error in image encoding: {}\n", .{err});
         return err;
     };
@@ -442,11 +444,11 @@ test "multi-modal model integration" {
     try testing.expect(encoded_features.cols == projection_config.text_dim);
 
     // Test image token creation
-    const image_tokens = model.createImageTokens(encoded_features, allocator) catch |err| {
+    var image_tokens = model.createImageTokens(encoded_features, allocator) catch |err| {
         print("Error creating image tokens: {}\n", .{err});
         return err;
     };
-    defer image_tokens.deinit();
+    defer image_tokens.deinit(allocator);
 
     try testing.expect(image_tokens.items.len > 0);
     try testing.expect(image_tokens.items[0] == multi_modal_config.image_start_token_id.?);
@@ -454,14 +456,11 @@ test "multi-modal model integration" {
 
     // Test multi-modal input processing
     const text_tokens = [_]u32{ 1, 2, 3, 4, 5 };
-    const processed = model.processMultiModalInput(images, &text_tokens, allocator, null) catch |err| {
+    var processed = model.processMultiModalInput(images, &text_tokens, allocator) catch |err| {
         print("Error processing multi-modal input: {}\n", .{err});
         return err;
     };
-    defer processed.tokens.deinit();
-    if (processed.image_features) |*features| {
-        features.deinit(allocator);
-    }
+    defer processed.deinit(allocator);
 
     try testing.expect(processed.tokens.items.len > text_tokens.len); // Should include image tokens
     try testing.expect(processed.image_features != null);
@@ -515,7 +514,7 @@ test "image preprocessing utilities" {
         const mean = [3]f32{ 0.485, 0.456, 0.406 };
         const std_dev = [3]f32{ 0.229, 0.224, 0.225 };
 
-        var image = try allocator.alloc(f32, channels * size[0] * size[1]);
+        const image = try allocator.alloc(f32, channels * size[0] * size[1]);
         defer allocator.free(image);
 
         // Fill with values in [0, 1] range
@@ -615,7 +614,7 @@ test "multi-modal educational concepts" {
 test "full multi-modal pipeline demonstration" {
     const allocator = testing.allocator;
 
-    print("\n=== Running Full Multi-Modal Pipeline Test ===\n");
+    print("\n=== Running Full Multi-Modal Pipeline Test ===\n", .{});
 
     // Configuration
     const projection_config = MultiModal.ProjectionConfig{
@@ -645,7 +644,7 @@ test "full multi-modal pipeline demonstration" {
     };
     defer model.deinit(allocator);
 
-    print("✓ Multi-modal model initialized successfully\n");
+    print("✓ Multi-modal model initialized successfully\n", .{});
 
     // Create test image
     const batch_size = 2;
@@ -661,7 +660,7 @@ test "full multi-modal pipeline demonstration" {
     print("✓ Test images created ({} images)\n", .{batch_size});
 
     // Process images
-    const image_features = model.encodeImages(images, allocator, null) catch |err| {
+    const image_features = model.encodeImages(images, allocator) catch |err| {
         print("Failed to encode images: {}\n", .{err});
         return err;
     };
@@ -673,14 +672,11 @@ test "full multi-modal pipeline demonstration" {
     const text_tokens = [_]u32{ 1, 15339, 338, 445, 3273, 29973, 2 }; // "What is this image?"
 
     // Process multi-modal input
-    const processed = model.processMultiModalInput(images, &text_tokens, allocator, null) catch |err| {
+    var processed = model.processMultiModalInput(images, &text_tokens, allocator) catch |err| {
         print("Failed to process multi-modal input: {}\n", .{err});
         return err;
     };
-    defer processed.tokens.deinit();
-    if (processed.image_features) |*features| {
-        features.deinit(allocator);
-    }
+    defer processed.deinit(allocator);
 
     print("✓ Multi-modal input processed ({} total tokens)\n", .{processed.tokens.items.len});
 
@@ -689,5 +685,5 @@ test "full multi-modal pipeline demonstration" {
     try testing.expect(stats.total_images_processed == batch_size * 2); // 2 calls to encodeImages
 
     print("✓ Statistics verified (processed {} images)\n", .{stats.total_images_processed});
-    print("✓ Full multi-modal pipeline test passed!\n");
+    print("✓ Full multi-modal pipeline test passed!\n", .{});
 }

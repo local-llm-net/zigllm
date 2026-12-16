@@ -4,13 +4,38 @@ const ArrayList = std.ArrayList;
 const print = std.debug.print;
 const math = std.math;
 
-// Import our foundation components
-const ModelConfig = @import("../foundation/model_config.zig").ModelConfig;
-const Tensor = @import("../foundation/tensor.zig").Tensor;
-const Matrix = @import("../foundation/matrix.zig").Matrix;
-const Attention = @import("../foundation/attention.zig");
-const Activation = @import("../foundation/activation.zig");
-const BlasInterface = @import("../foundation/blas_integration.zig").BlasInterface;
+// The vision encoder works on plain 2-D matrices: a batch of images is a
+// `[batch, seq_len * embed_dim]` matrix, and per-token work (LayerNorm, MLP,
+// attention projections) runs on a `[batch * seq_len, embed_dim]` view of the
+// same row-major data.
+pub const Matrix = @import("../foundation/matrix.zig").Matrix;
+
+/// Element-wise activations used by the projection and MLP layers.
+///
+/// These are the same formulas as neural_primitives/activations.zig (including
+/// the tanh approximation of GELU), applied in place to a `Matrix`.
+pub const ActivationType = enum {
+    relu,
+    gelu,
+    silu,
+    tanh,
+    sigmoid,
+
+    pub fn apply(self: ActivationType, x: f32) f32 {
+        return switch (self) {
+            .relu => @max(x, 0.0),
+            .gelu => 0.5 * x * (1.0 + std.math.tanh(0.7978845608028654 * (x + 0.044715 * x * x * x))),
+            .silu => x / (1.0 + @exp(-x)),
+            .tanh => std.math.tanh(x),
+            .sigmoid => 1.0 / (1.0 + @exp(-x)),
+        };
+    }
+};
+
+/// Apply `activation` to every element of `m` in place.
+pub fn applyActivation(m: Matrix, activation: ActivationType) void {
+    for (m.data) |*v| v.* = activation.apply(v.*);
+}
 
 /// Multi-modal model types supported by ZigLlama
 pub const MultiModalType = enum {
@@ -100,7 +125,7 @@ pub const ProjectionConfig = struct {
     /// Hidden dimension (for MLP projection)
     hidden_dim: u32 = 2048,
     /// Activation function
-    activation: Activation.ActivationType = .gelu,
+    activation: ActivationType = .gelu,
     /// Dropout probability
     dropout: f32 = 0.1,
 };
@@ -141,13 +166,12 @@ pub const PatchEmbedding = struct {
     pub fn init(allocator: Allocator, config: ViTConfig) !PatchEmbedding {
         const patch_dim = config.patch_size * config.patch_size * config.in_channels;
         const projection = try Matrix.init(allocator, patch_dim, config.embed_dim);
-        const bias = if (true) try Matrix.init(allocator, 1, config.embed_dim) else null;
+        errdefer projection.deinit(allocator);
+        const bias = try Matrix.init(allocator, 1, config.embed_dim);
 
-        // Initialize with Xavier uniform
-        try initializeXavierUniform(projection, allocator);
-        if (bias) |b| {
-            try initializeZeros(b);
-        }
+        // Xavier uniform for the projection; the bias starts at zero
+        initializeXavierUniform(projection);
+        initializeZeros(bias);
 
         return PatchEmbedding{
             .config = config,
@@ -158,42 +182,30 @@ pub const PatchEmbedding = struct {
 
     pub fn deinit(self: *PatchEmbedding, allocator: Allocator) void {
         self.projection.deinit(allocator);
-        if (self.bias) |*bias| {
-            bias.deinit(allocator);
-        }
+        if (self.bias) |bias| bias.deinit(allocator);
     }
 
     /// Convert image patches to embeddings
-    pub fn forward(
-        self: *const PatchEmbedding,
-        patches: Matrix, // [batch_size, num_patches, patch_dim]
-        allocator: Allocator,
-        blas: ?BlasInterface,
-    ) !Matrix {
+    ///
+    /// `patches` is `[batch_size, num_patches * patch_dim]`; the result is
+    /// `[batch_size, num_patches * embed_dim]`.
+    pub fn forward(self: *const PatchEmbedding, patches: Matrix, allocator: Allocator) !Matrix {
+        const patch_dim = self.config.patch_size * self.config.patch_size * self.config.in_channels;
         const batch_size = patches.rows;
-        const num_patches = patches.cols / (self.config.patch_size * self.config.patch_size * self.config.in_channels);
+        const num_patches = patches.cols / patch_dim;
 
-        // Reshape patches for matrix multiplication
-        const reshaped_patches = try patches.reshape(allocator, batch_size * num_patches, self.config.patch_size * self.config.patch_size * self.config.in_channels);
+        // One row per patch: [batch_size * num_patches, patch_dim]
+        const reshaped_patches = try patches.reshape(allocator, batch_size * num_patches, patch_dim);
         defer reshaped_patches.deinit(allocator);
 
         // Apply projection: patches @ projection
-        var embeddings = try Matrix.matmul(reshaped_patches, self.projection, allocator, blas);
+        const embeddings = try Matrix.matmul(reshaped_patches, self.projection, allocator);
+        defer embeddings.deinit(allocator);
 
-        // Add bias if present
-        if (self.bias) |bias| {
-            for (0..embeddings.rows) |i| {
-                for (0..embeddings.cols) |j| {
-                    embeddings.data[i * embeddings.cols + j] += bias.data[j];
-                }
-            }
-        }
+        if (self.bias) |bias| addRowBias(embeddings, bias);
 
-        // Reshape back to [batch_size, num_patches, embed_dim]
-        const result = try embeddings.reshape(allocator, batch_size, num_patches * self.config.embed_dim);
-        embeddings.deinit(allocator);
-
-        return result;
+        // Back to one row per image: [batch_size, num_patches * embed_dim]
+        return embeddings.reshape(allocator, batch_size, num_patches * self.config.embed_dim);
     }
 };
 
@@ -209,7 +221,7 @@ pub const PositionEmbedding = struct {
         const embeddings = try Matrix.init(allocator, num_patches + 1, config.embed_dim);
 
         // Initialize with normal distribution (0, 0.02)
-        try initializeNormal(embeddings, 0.0, 0.02, allocator);
+        initializeNormal(embeddings, 0.0, 0.02);
 
         return PositionEmbedding{
             .embeddings = embeddings,
@@ -221,9 +233,9 @@ pub const PositionEmbedding = struct {
         self.embeddings.deinit(allocator);
     }
 
-    /// Add position embeddings to input
+    /// Add position embeddings to input (`[batch, seq_len * embed_dim]`)
     pub fn forward(self: *const PositionEmbedding, input: Matrix, allocator: Allocator) !Matrix {
-        var result = try input.clone(allocator);
+        const result = try input.clone(allocator);
 
         // Add position embeddings
         const seq_len = @min(input.cols / self.embeddings.cols, self.embeddings.rows);
@@ -241,32 +253,131 @@ pub const PositionEmbedding = struct {
     }
 };
 
+/// Multi-head self-attention over the tokens of each image
+///
+/// ## Educational Note
+/// For every head h and every token i:
+/// ```
+/// score(i, j) = q_i · k_j / sqrt(head_dim)
+/// out_i       = Σ_j softmax_j(score(i, j)) * v_j
+/// ```
+/// Vision transformers use no causal mask: every patch may attend to every
+/// other patch (and the CLS token attends to all of them).
+pub const SelfAttention = struct {
+    num_heads: u32,
+    head_dim: u32,
+    /// Query, key, value and output projections, each [embed_dim, embed_dim]
+    w_q: Matrix,
+    w_k: Matrix,
+    w_v: Matrix,
+    w_o: Matrix,
+
+    pub fn init(allocator: Allocator, embed_dim: u32, num_heads: u32) !SelfAttention {
+        if (num_heads == 0 or embed_dim % num_heads != 0) return error.IncompatibleShapes;
+        var weights: [4]Matrix = undefined;
+        var created: usize = 0;
+        errdefer for (weights[0..created]) |w| w.deinit(allocator);
+        for (&weights) |*w| {
+            w.* = try Matrix.init(allocator, embed_dim, embed_dim);
+            created += 1;
+            initializeXavierUniform(w.*);
+        }
+        return .{
+            .num_heads = num_heads,
+            .head_dim = embed_dim / num_heads,
+            .w_q = weights[0],
+            .w_k = weights[1],
+            .w_v = weights[2],
+            .w_o = weights[3],
+        };
+    }
+
+    pub fn deinit(self: *SelfAttention, allocator: Allocator) void {
+        self.w_q.deinit(allocator);
+        self.w_k.deinit(allocator);
+        self.w_v.deinit(allocator);
+        self.w_o.deinit(allocator);
+    }
+
+    /// `tokens` is `[batch_size * seq_len, embed_dim]`; tokens only attend to
+    /// tokens of the same image. Returns a matrix of the same shape.
+    pub fn forward(self: *const SelfAttention, tokens: Matrix, batch_size: usize, seq_len: usize, allocator: Allocator) !Matrix {
+        if (tokens.rows != batch_size * seq_len) return error.IncompatibleShapes;
+        const embed_dim = tokens.cols;
+
+        const q = try Matrix.matmul(tokens, self.w_q, allocator);
+        defer q.deinit(allocator);
+        const k = try Matrix.matmul(tokens, self.w_k, allocator);
+        defer k.deinit(allocator);
+        const v = try Matrix.matmul(tokens, self.w_v, allocator);
+        defer v.deinit(allocator);
+
+        const context = try Matrix.init(allocator, tokens.rows, embed_dim);
+        defer context.deinit(allocator);
+
+        const scores = try allocator.alloc(f32, seq_len);
+        defer allocator.free(scores);
+        const scale = 1.0 / @sqrt(@as(f32, @floatFromInt(self.head_dim)));
+
+        for (0..batch_size) |b| {
+            const base = b * seq_len;
+            for (0..self.num_heads) |h| {
+                const off = h * self.head_dim;
+                for (0..seq_len) |i| {
+                    const q_i = q.data[(base + i) * embed_dim + off ..][0..self.head_dim];
+
+                    // Scaled dot products, then a numerically stable softmax
+                    var max_score: f32 = -std.math.inf(f32);
+                    for (0..seq_len) |j| {
+                        const k_j = k.data[(base + j) * embed_dim + off ..][0..self.head_dim];
+                        var dot: f32 = 0.0;
+                        for (q_i, k_j) |a, c| dot += a * c;
+                        scores[j] = dot * scale;
+                        max_score = @max(max_score, scores[j]);
+                    }
+                    var sum: f32 = 0.0;
+                    for (scores) |*sc| {
+                        sc.* = @exp(sc.* - max_score);
+                        sum += sc.*;
+                    }
+
+                    // Weighted sum of the values
+                    const out = context.data[(base + i) * embed_dim + off ..][0..self.head_dim];
+                    for (0..seq_len) |j| {
+                        const weight = scores[j] / sum;
+                        const v_j = v.data[(base + j) * embed_dim + off ..][0..self.head_dim];
+                        for (out, v_j) |*o, val| o.* += weight * val;
+                    }
+                }
+            }
+        }
+
+        return Matrix.matmul(context, self.w_o, allocator);
+    }
+};
+
 /// Vision Transformer encoder layer
 pub const ViTEncoderLayer = struct {
     /// Multi-head self-attention
-    attention: Attention.MultiHeadAttention,
+    attention: SelfAttention,
     /// Layer normalization before attention
     norm1: LayerNorm,
     /// Layer normalization before MLP
     norm2: LayerNorm,
     /// MLP (Feed Forward Network)
     mlp: MLP,
-    /// Dropout
+    /// Embedding dimension (tokens are rows of this width)
+    embed_dim: u32,
+    /// Dropout (recorded for reference; this inference-only code does not apply it)
     dropout: f32,
 
     pub fn init(allocator: Allocator, config: ViTConfig) !ViTEncoderLayer {
-        const attention = try Attention.MultiHeadAttention.init(
-            allocator,
-            config.embed_dim,
-            config.num_heads,
-            config.attention_dropout,
-            true, // bias
-            null, // no causal mask for vision
-        );
-
-        const norm1 = try LayerNorm.init(allocator, config.embed_dim);
-        const norm2 = try LayerNorm.init(allocator, config.embed_dim);
-
+        var attention = try SelfAttention.init(allocator, config.embed_dim, config.num_heads);
+        errdefer attention.deinit(allocator);
+        var norm1 = try LayerNorm.init(allocator, config.embed_dim);
+        errdefer norm1.deinit(allocator);
+        var norm2 = try LayerNorm.init(allocator, config.embed_dim);
+        errdefer norm2.deinit(allocator);
         const mlp = try MLP.init(allocator, config.embed_dim, config.mlp_dim, config.dropout);
 
         return ViTEncoderLayer{
@@ -274,6 +385,7 @@ pub const ViTEncoderLayer = struct {
             .norm1 = norm1,
             .norm2 = norm2,
             .mlp = mlp,
+            .embed_dim = config.embed_dim,
             .dropout = config.dropout,
         };
     }
@@ -286,39 +398,36 @@ pub const ViTEncoderLayer = struct {
     }
 
     /// Forward pass through encoder layer
-    pub fn forward(
-        self: *ViTEncoderLayer,
-        input: Matrix,
-        allocator: Allocator,
-        blas: ?BlasInterface,
-    ) !Matrix {
+    ///
+    /// `input` is `[batch, seq_len * embed_dim]`. LayerNorm, attention and the
+    /// MLP all work per token, so the layer runs on the `[batch * seq_len,
+    /// embed_dim]` view of the same data and reshapes back at the end.
+    pub fn forward(self: *ViTEncoderLayer, input: Matrix, allocator: Allocator) !Matrix {
+        const batch_size = input.rows;
+        const seq_len = input.cols / self.embed_dim;
+
+        const tokens = try input.reshape(allocator, batch_size * seq_len, self.embed_dim);
+        defer tokens.deinit(allocator);
+
         // Pre-norm architecture: LayerNorm -> Attention -> Residual
-        const normed1 = try self.norm1.forward(input, allocator);
+        const normed1 = try self.norm1.forward(tokens, allocator);
         defer normed1.deinit(allocator);
 
-        const attn_out = try self.attention.forward(normed1, normed1, normed1, null, allocator, blas);
+        const attn_out = try self.attention.forward(normed1, batch_size, seq_len, allocator);
         defer attn_out.deinit(allocator);
 
-        // Apply dropout and residual connection
-        var residual1 = try input.clone(allocator);
-        for (0..attn_out.data.len) |i| {
-            residual1.data[i] += attn_out.data[i]; // Simplified dropout (should apply mask)
-        }
+        for (tokens.data, attn_out.data) |*t, a| t.* += a;
 
         // Pre-norm architecture: LayerNorm -> MLP -> Residual
-        const normed2 = try self.norm2.forward(residual1, allocator);
+        const normed2 = try self.norm2.forward(tokens, allocator);
         defer normed2.deinit(allocator);
 
-        const mlp_out = try self.mlp.forward(normed2, allocator, blas);
+        const mlp_out = try self.mlp.forward(normed2, allocator);
         defer mlp_out.deinit(allocator);
 
-        // Apply dropout and residual connection
-        var result = residual1; // Reuse residual1
-        for (0..mlp_out.data.len) |i| {
-            result.data[i] += mlp_out.data[i]; // Simplified dropout
-        }
+        for (tokens.data, mlp_out.data) |*t, m| t.* += m;
 
-        return result;
+        return tokens.reshape(allocator, batch_size, seq_len * self.embed_dim);
     }
 };
 
@@ -340,32 +449,39 @@ pub const VisionTransformer = struct {
     head: ?Matrix,
 
     pub fn init(allocator: Allocator, config: ViTConfig) !VisionTransformer {
-        const patch_embed = try PatchEmbedding.init(allocator, config);
-        const pos_embed = try PositionEmbedding.init(allocator, config);
+        var patch_embed = try PatchEmbedding.init(allocator, config);
+        errdefer patch_embed.deinit(allocator);
+        var pos_embed = try PositionEmbedding.init(allocator, config);
+        errdefer pos_embed.deinit(allocator);
 
         // Initialize CLS token
         const cls_token = try Matrix.init(allocator, 1, config.embed_dim);
-        try initializeNormal(cls_token, 0.0, 0.02, allocator);
+        errdefer cls_token.deinit(allocator);
+        initializeNormal(cls_token, 0.0, 0.02);
 
         // Initialize transformer layers
-        var layers = ArrayList(ViTEncoderLayer).init(allocator);
+        var layers: ArrayList(ViTEncoderLayer) = .empty;
+        errdefer {
+            for (layers.items) |*layer| layer.deinit(allocator);
+            layers.deinit(allocator);
+        }
         for (0..config.num_layers) |_| {
-            const layer = try ViTEncoderLayer.init(allocator, config);
-            try layers.append(layer);
+            var layer = try ViTEncoderLayer.init(allocator, config);
+            errdefer layer.deinit(allocator);
+            try layers.append(allocator, layer);
         }
 
         // Final layer normalization
-        const norm = try LayerNorm.init(allocator, config.embed_dim);
+        var norm = try LayerNorm.init(allocator, config.embed_dim);
+        errdefer norm.deinit(allocator);
 
         // Classification head (if specified)
-        const head = if (config.num_classes) |num_classes|
+        const head: ?Matrix = if (config.num_classes) |num_classes|
             try Matrix.init(allocator, config.embed_dim, num_classes)
         else
             null;
 
-        if (head) |h| {
-            try initializeXavierUniform(h, allocator);
-        }
+        if (head) |h| initializeXavierUniform(h);
 
         return VisionTransformer{
             .config = config,
@@ -386,29 +502,26 @@ pub const VisionTransformer = struct {
         for (self.layers.items) |*layer| {
             layer.deinit(allocator);
         }
-        self.layers.deinit();
+        self.layers.deinit(allocator);
 
         self.norm.deinit(allocator);
 
-        if (self.head) |*head| {
-            head.deinit(allocator);
-        }
+        if (self.head) |head| head.deinit(allocator);
     }
 
     /// Forward pass through Vision Transformer
-    pub fn forward(
-        self: *VisionTransformer,
-        images: Matrix, // [batch_size, channels, height, width] (flattened)
-        allocator: Allocator,
-        blas: ?BlasInterface,
-    ) !Matrix {
+    ///
+    /// `images` is `[batch_size, channels * height * width]`, each row one
+    /// image in channel-major (C, H, W) order. Returns the CLS features
+    /// `[batch_size, embed_dim]`, or class logits if a head is configured.
+    pub fn forward(self: *VisionTransformer, images: Matrix, allocator: Allocator) !Matrix {
         const batch_size = images.rows;
 
         // Convert images to patches and embed
         const patches = try self.imageToPatches(images, allocator);
         defer patches.deinit(allocator);
 
-        const patch_embeddings = try self.patch_embed.forward(patches, allocator, blas);
+        const patch_embeddings = try self.patch_embed.forward(patches, allocator);
         defer patch_embeddings.deinit(allocator);
 
         // Add CLS token to each sequence
@@ -416,75 +529,93 @@ pub const VisionTransformer = struct {
         defer with_cls.deinit(allocator);
 
         // Add position embeddings
-        const positioned = try self.pos_embed.forward(with_cls, allocator);
-        defer positioned.deinit(allocator);
+        var hidden = try self.pos_embed.forward(with_cls, allocator);
+        defer hidden.deinit(allocator);
 
         // Apply transformer layers
-        var hidden = try positioned.clone(allocator);
         for (self.layers.items) |*layer| {
-            const layer_out = try layer.forward(hidden, allocator, blas);
+            const layer_out = try layer.forward(hidden, allocator);
             hidden.deinit(allocator);
             hidden = layer_out;
         }
 
-        // Final layer normalization
-        const normalized = try self.norm.forward(hidden, allocator);
-        hidden.deinit(allocator);
-
-        // Extract CLS token features or return all tokens
-        const cls_features = try self.extractClsFeatures(normalized, batch_size, allocator);
-        normalized.deinit(allocator);
+        // Extract CLS token features, then apply the final LayerNorm to them
+        // (LayerNorm is per token, so normalizing only the CLS rows is the same
+        // as normalizing every token and then extracting CLS)
+        const cls_raw = try self.extractClsFeatures(hidden, batch_size, allocator);
+        defer cls_raw.deinit(allocator);
+        const cls_features = try self.norm.forward(cls_raw, allocator);
 
         // Apply classification head if present
         if (self.head) |head| {
-            const logits = try Matrix.matmul(cls_features, head, allocator, blas);
-            cls_features.deinit(allocator);
-            return logits;
+            defer cls_features.deinit(allocator);
+            return Matrix.matmul(cls_features, head, allocator);
         }
 
         return cls_features;
     }
 
-    /// Convert images to patches
+    /// Cut each image into non-overlapping `patch_size x patch_size` patches
+    ///
+    /// Input rows are images in (C, H, W) order. Output rows hold the patches
+    /// in raster order (left to right, top to bottom); each patch is flattened
+    /// as (C, patch_y, patch_x), giving `patch_size * patch_size * C` values.
     fn imageToPatches(self: *const VisionTransformer, images: Matrix, allocator: Allocator) !Matrix {
         const batch_size = images.rows;
-        const channels = self.config.in_channels;
-        const img_size = self.config.image_size;
-        const patch_size = self.config.patch_size;
-        const num_patches = (img_size / patch_size) * (img_size / patch_size);
+        const channels: usize = self.config.in_channels;
+        const img_size: usize = self.config.image_size;
+        const patch_size: usize = self.config.patch_size;
+        const patches_per_side = img_size / patch_size;
+        const num_patches = patches_per_side * patches_per_side;
         const patch_dim = patch_size * patch_size * channels;
 
-        // For simplicity, assume images are already preprocessed and flattened
-        // In practice, this would involve actual image patch extraction
+        if (images.cols != channels * img_size * img_size) return error.IncompatibleShapes;
+
         const patches = try Matrix.init(allocator, batch_size, num_patches * patch_dim);
 
-        // Simplified patch extraction (in practice would be more complex)
-        @memcpy(patches.data, images.data[0..patches.data.len]);
+        for (0..batch_size) |b| {
+            const image = images.data[b * images.cols ..][0..images.cols];
+            const out = patches.data[b * patches.cols ..][0..patches.cols];
+            for (0..patches_per_side) |py| {
+                for (0..patches_per_side) |px| {
+                    const patch = out[(py * patches_per_side + px) * patch_dim ..][0..patch_dim];
+                    var idx: usize = 0;
+                    for (0..channels) |c| {
+                        for (0..patch_size) |y| {
+                            const row_start = c * img_size * img_size + (py * patch_size + y) * img_size + px * patch_size;
+                            @memcpy(patch[idx..][0..patch_size], image[row_start..][0..patch_size]);
+                            idx += patch_size;
+                        }
+                    }
+                }
+            }
+        }
 
         return patches;
     }
 
     /// Add CLS token to beginning of each sequence
-    fn addClsToken(self: *const VisionTransformer, embeddings: Matrix, batch_size: u32, allocator: Allocator) !Matrix {
-        const seq_len = embeddings.cols / self.config.embed_dim;
+    fn addClsToken(self: *const VisionTransformer, embeddings: Matrix, batch_size: usize, allocator: Allocator) !Matrix {
+        const embed_dim: usize = self.config.embed_dim;
+        const seq_len = embeddings.cols / embed_dim;
         const new_seq_len = seq_len + 1; // +1 for CLS token
 
-        const result = try Matrix.init(allocator, batch_size, new_seq_len * self.config.embed_dim);
+        const result = try Matrix.init(allocator, batch_size, new_seq_len * embed_dim);
 
         for (0..batch_size) |b| {
-            const batch_offset = b * new_seq_len * self.config.embed_dim;
-            const orig_batch_offset = b * seq_len * self.config.embed_dim;
+            const batch_offset = b * new_seq_len * embed_dim;
+            const orig_batch_offset = b * seq_len * embed_dim;
 
             // Copy CLS token
             @memcpy(
-                result.data[batch_offset..batch_offset + self.config.embed_dim],
-                self.cls_token.data[0..self.config.embed_dim],
+                result.data[batch_offset .. batch_offset + embed_dim],
+                self.cls_token.data[0..embed_dim],
             );
 
             // Copy original embeddings
             @memcpy(
-                result.data[batch_offset + self.config.embed_dim..batch_offset + new_seq_len * self.config.embed_dim],
-                embeddings.data[orig_batch_offset..orig_batch_offset + seq_len * self.config.embed_dim],
+                result.data[batch_offset + embed_dim .. batch_offset + new_seq_len * embed_dim],
+                embeddings.data[orig_batch_offset .. orig_batch_offset + seq_len * embed_dim],
             );
         }
 
@@ -492,14 +623,15 @@ pub const VisionTransformer = struct {
     }
 
     /// Extract CLS token features from the output
-    fn extractClsFeatures(self: *const VisionTransformer, output: Matrix, batch_size: u32, allocator: Allocator) !Matrix {
-        const result = try Matrix.init(allocator, batch_size, self.config.embed_dim);
+    fn extractClsFeatures(self: *const VisionTransformer, output: Matrix, batch_size: usize, allocator: Allocator) !Matrix {
+        const embed_dim: usize = self.config.embed_dim;
+        const result = try Matrix.init(allocator, batch_size, embed_dim);
 
         for (0..batch_size) |b| {
             const batch_offset = b * output.cols;
             @memcpy(
-                result.data[b * self.config.embed_dim..(b + 1) * self.config.embed_dim],
-                output.data[batch_offset..batch_offset + self.config.embed_dim],
+                result.data[b * embed_dim .. (b + 1) * embed_dim],
+                output.data[batch_offset .. batch_offset + embed_dim],
             );
         }
 
@@ -516,148 +648,119 @@ pub const MultiModalProjection = struct {
     /// Bias terms
     biases: ArrayList(?Matrix),
     /// Activation function
-    activation: Activation.ActivationType,
+    activation: ActivationType,
 
     pub fn init(allocator: Allocator, config: ProjectionConfig) !MultiModalProjection {
-        var layers = ArrayList(Matrix).init(allocator);
-        var biases = ArrayList(?Matrix).init(allocator);
+        var self = MultiModalProjection{
+            .config = config,
+            .layers = .empty,
+            .biases = .empty,
+            .activation = config.activation,
+        };
+        errdefer self.deinit(allocator);
 
         switch (config.projection_type) {
             .linear => {
                 // Simple linear projection
-                const layer = try Matrix.init(allocator, config.vision_dim, config.text_dim);
-                try initializeXavierUniform(layer, allocator);
-                try layers.append(layer);
-                try biases.append(null);
+                try self.addLayer(allocator, config.vision_dim, config.text_dim, false);
             },
             .mlp => {
-                // Multi-layer perceptron
-                const dims = [_]u32{config.vision_dim} ++ [_]u32{config.hidden_dim} ** config.hidden_layers ++ [_]u32{config.text_dim};
-
-                for (0..dims.len - 1) |i| {
-                    const layer = try Matrix.init(allocator, dims[i], dims[i + 1]);
-                    try initializeXavierUniform(layer, allocator);
-                    try layers.append(layer);
-
-                    const bias = try Matrix.init(allocator, 1, dims[i + 1]);
-                    try initializeZeros(bias);
-                    try biases.append(bias);
+                // Multi-layer perceptron:
+                // vision_dim -> hidden_dim (x hidden_layers) -> text_dim
+                var in_dim = config.vision_dim;
+                for (0..config.hidden_layers) |_| {
+                    try self.addLayer(allocator, in_dim, config.hidden_dim, true);
+                    in_dim = config.hidden_dim;
                 }
+                try self.addLayer(allocator, in_dim, config.text_dim, true);
             },
             .cross_attention => {
-                // Cross-attention based projection (simplified)
-                const query_proj = try Matrix.init(allocator, config.vision_dim, config.text_dim);
-                const key_proj = try Matrix.init(allocator, config.text_dim, config.text_dim);
-                const value_proj = try Matrix.init(allocator, config.text_dim, config.text_dim);
-
-                try initializeXavierUniform(query_proj, allocator);
-                try initializeXavierUniform(key_proj, allocator);
-                try initializeXavierUniform(value_proj, allocator);
-
-                try layers.append(query_proj);
-                try layers.append(key_proj);
-                try layers.append(value_proj);
-                try biases.append(null);
-                try biases.append(null);
-                try biases.append(null);
+                // Cross-attention based projection (simplified): query, key and
+                // value projections
+                try self.addLayer(allocator, config.vision_dim, config.text_dim, false);
+                try self.addLayer(allocator, config.text_dim, config.text_dim, false);
+                try self.addLayer(allocator, config.text_dim, config.text_dim, false);
             },
             .gated => {
-                // Gated projection
-                const gate_proj = try Matrix.init(allocator, config.vision_dim, config.text_dim);
-                const value_proj = try Matrix.init(allocator, config.vision_dim, config.text_dim);
-
-                try initializeXavierUniform(gate_proj, allocator);
-                try initializeXavierUniform(value_proj, allocator);
-
-                try layers.append(gate_proj);
-                try layers.append(value_proj);
-                try biases.append(null);
-                try biases.append(null);
+                // Gated projection: gate and value projections
+                try self.addLayer(allocator, config.vision_dim, config.text_dim, false);
+                try self.addLayer(allocator, config.vision_dim, config.text_dim, false);
             },
         }
 
-        return MultiModalProjection{
-            .config = config,
-            .layers = layers,
-            .biases = biases,
-            .activation = config.activation,
-        };
+        return self;
+    }
+
+    fn addLayer(self: *MultiModalProjection, allocator: Allocator, in_dim: u32, out_dim: u32, with_bias: bool) !void {
+        try self.layers.ensureUnusedCapacity(allocator, 1);
+        try self.biases.ensureUnusedCapacity(allocator, 1);
+
+        const layer = try Matrix.init(allocator, in_dim, out_dim);
+        errdefer layer.deinit(allocator);
+        initializeXavierUniform(layer);
+
+        const bias: ?Matrix = if (with_bias) try Matrix.init(allocator, 1, out_dim) else null;
+        if (bias) |b| initializeZeros(b);
+
+        self.layers.appendAssumeCapacity(layer);
+        self.biases.appendAssumeCapacity(bias);
     }
 
     pub fn deinit(self: *MultiModalProjection, allocator: Allocator) void {
-        for (self.layers.items) |*layer| {
-            layer.deinit(allocator);
-        }
-        self.layers.deinit();
+        for (self.layers.items) |layer| layer.deinit(allocator);
+        self.layers.deinit(allocator);
 
-        for (self.biases.items) |*bias_opt| {
-            if (bias_opt.*) |*bias| {
-                bias.deinit(allocator);
-            }
+        for (self.biases.items) |bias_opt| {
+            if (bias_opt) |bias| bias.deinit(allocator);
         }
-        self.biases.deinit();
+        self.biases.deinit(allocator);
     }
 
-    /// Forward pass through projection
-    pub fn forward(
-        self: *MultiModalProjection,
-        vision_features: Matrix,
-        allocator: Allocator,
-        blas: ?BlasInterface,
-    ) !Matrix {
+    /// Forward pass through projection: `[n, vision_dim] -> [n, text_dim]`
+    pub fn forward(self: *MultiModalProjection, vision_features: Matrix, allocator: Allocator) !Matrix {
         switch (self.config.projection_type) {
             .linear => {
-                return Matrix.matmul(vision_features, self.layers.items[0], allocator, blas);
+                return Matrix.matmul(vision_features, self.layers.items[0], allocator);
             },
             .mlp => {
                 var current = try vision_features.clone(allocator);
+                errdefer current.deinit(allocator);
 
                 for (self.layers.items, 0..) |layer, i| {
-                    const projected = try Matrix.matmul(current, layer, allocator, blas);
+                    const projected = try Matrix.matmul(current, layer, allocator);
                     current.deinit(allocator);
+                    current = projected;
 
                     // Add bias if present
-                    if (self.biases.items[i]) |bias| {
-                        for (0..projected.rows) |row| {
-                            for (0..projected.cols) |col| {
-                                projected.data[row * projected.cols + col] += bias.data[col];
-                            }
-                        }
-                    }
+                    if (self.biases.items[i]) |bias| addRowBias(projected, bias);
 
                     // Apply activation (except for last layer)
                     if (i < self.layers.items.len - 1) {
-                        try Activation.applyActivation(projected, self.activation, allocator);
+                        applyActivation(projected, self.activation);
                     }
-
-                    current = projected;
                 }
 
                 return current;
             },
             .cross_attention => {
                 // Simplified cross-attention projection
-                return Matrix.matmul(vision_features, self.layers.items[0], allocator, blas);
+                return Matrix.matmul(vision_features, self.layers.items[0], allocator);
             },
             .gated => {
-                // Gated projection: gate * tanh(value)
-                const gate = try Matrix.matmul(vision_features, self.layers.items[0], allocator, blas);
-                defer gate.deinit(allocator);
+                // Gated projection: sigmoid(gate) * tanh(value)
+                const gate = try Matrix.matmul(vision_features, self.layers.items[0], allocator);
+                errdefer gate.deinit(allocator);
 
-                const value = try Matrix.matmul(vision_features, self.layers.items[1], allocator, blas);
+                const value = try Matrix.matmul(vision_features, self.layers.items[1], allocator);
                 defer value.deinit(allocator);
 
-                // Apply sigmoid to gate and tanh to value
-                try Activation.applyActivation(gate, .sigmoid, allocator);
-                try Activation.applyActivation(value, .tanh, allocator);
+                applyActivation(gate, .sigmoid);
+                applyActivation(value, .tanh);
 
-                // Element-wise multiplication
-                const result = try Matrix.init(allocator, gate.rows, gate.cols);
-                for (0..result.data.len) |i| {
-                    result.data[i] = gate.data[i] * value.data[i];
-                }
+                // Element-wise multiplication, in place in `gate`
+                for (gate.data, value.data) |*g, v| g.* *= v;
 
-                return result;
+                return gate;
             },
         }
     }
@@ -675,17 +778,16 @@ pub const MultiModalModel = struct {
     stats: MultiModalStats,
 
     pub fn init(allocator: Allocator, config: MultiModalConfig) !MultiModalModel {
-        const vision_encoder = try VisionTransformer.init(allocator, config.vision_config);
+        var vision_encoder = try VisionTransformer.init(allocator, config.vision_config);
+        errdefer vision_encoder.deinit(allocator);
 
         const projection = try MultiModalProjection.init(allocator, config.projection_config);
-
-        const stats = MultiModalStats.init();
 
         return MultiModalModel{
             .config = config,
             .vision_encoder = vision_encoder,
             .projection = projection,
-            .stats = stats,
+            .stats = MultiModalStats.init(),
         };
     }
 
@@ -695,56 +797,65 @@ pub const MultiModalModel = struct {
     }
 
     /// Encode images to features compatible with language model
-    pub fn encodeImages(
-        self: *MultiModalModel,
-        images: Matrix, // [batch_size, channels * height * width]
-        allocator: Allocator,
-        blas: ?BlasInterface,
-    ) !Matrix {
-        const start_time = std.time.microTimestamp();
+    ///
+    /// `images` is `[batch_size, channels * height * width]`; the result is
+    /// `[batch_size, text_dim]`.
+    pub fn encodeImages(self: *MultiModalModel, images: Matrix, allocator: Allocator) !Matrix {
+        var timer = try std.time.Timer.start();
 
         // Process images through vision encoder
-        const vision_features = try self.vision_encoder.forward(images, allocator, blas);
+        const vision_features = try self.vision_encoder.forward(images, allocator);
         defer vision_features.deinit(allocator);
+        self.stats.vision_encoder_calls += 1;
 
         // Project to language model dimension
-        const projected_features = try self.projection.forward(vision_features, allocator, blas);
+        const projected_features = try self.projection.forward(vision_features, allocator);
+        self.stats.projection_calls += 1;
 
         // Update statistics
-        const end_time = std.time.microTimestamp();
         self.stats.total_images_processed += images.rows;
-        self.stats.total_processing_time += @intCast(end_time - start_time);
+        self.stats.total_processing_time += timer.read() / std.time.ns_per_us;
         self.stats.updateAverageProcessingTime();
 
         return projected_features;
     }
 
     /// Create image tokens for language model input
-    pub fn createImageTokens(
-        self: *MultiModalModel,
-        image_features: Matrix,
-        allocator: Allocator,
-    ) !ArrayList(u32) {
-        var tokens = ArrayList(u32).init(allocator);
+    ///
+    /// Emits one image placeholder token per row of `image_features` (capped
+    /// at `max_image_tokens`), wrapped in the optional start/end markers.
+    /// The caller owns the returned list and frees it with `deinit(allocator)`.
+    pub fn createImageTokens(self: *MultiModalModel, image_features: Matrix, allocator: Allocator) !ArrayList(u32) {
+        var tokens: ArrayList(u32) = .empty;
+        errdefer tokens.deinit(allocator);
 
         // Add image start token if configured
-        if (self.config.use_image_markers and self.config.image_start_token_id != null) {
-            try tokens.append(self.config.image_start_token_id.?);
+        if (self.config.use_image_markers) {
+            if (self.config.image_start_token_id) |id| try tokens.append(allocator, id);
         }
 
         // Add image tokens (simplified - in practice would be more complex)
         const num_tokens = @min(image_features.rows, self.config.max_image_tokens);
-        for (0..num_tokens) |_| {
-            try tokens.append(self.config.image_token_id);
-        }
+        try tokens.appendNTimes(allocator, self.config.image_token_id, num_tokens);
 
         // Add image end token if configured
-        if (self.config.use_image_markers and self.config.image_end_token_id != null) {
-            try tokens.append(self.config.image_end_token_id.?);
+        if (self.config.use_image_markers) {
+            if (self.config.image_end_token_id) |id| try tokens.append(allocator, id);
         }
 
         return tokens;
     }
+
+    /// Result of `processMultiModalInput`; free with `deinit`.
+    pub const ProcessedInput = struct {
+        tokens: ArrayList(u32),
+        image_features: ?Matrix,
+
+        pub fn deinit(self: *ProcessedInput, allocator: Allocator) void {
+            self.tokens.deinit(allocator);
+            if (self.image_features) |features| features.deinit(allocator);
+        }
+    };
 
     /// Process multi-modal input (images + text)
     pub fn processMultiModalInput(
@@ -752,26 +863,24 @@ pub const MultiModalModel = struct {
         images: ?Matrix,
         text_tokens: []const u32,
         allocator: Allocator,
-        blas: ?BlasInterface,
-    ) !struct {
-        tokens: ArrayList(u32),
-        image_features: ?Matrix,
-    } {
-        var combined_tokens = ArrayList(u32).init(allocator);
+    ) !ProcessedInput {
+        var combined_tokens: ArrayList(u32) = .empty;
+        errdefer combined_tokens.deinit(allocator);
 
         var image_features: ?Matrix = null;
+        errdefer if (image_features) |features| features.deinit(allocator);
 
         // Process images if provided
         if (images) |imgs| {
-            image_features = try self.encodeImages(imgs, allocator, blas);
-            const image_tokens = try self.createImageTokens(image_features.?, allocator);
-            defer image_tokens.deinit();
+            image_features = try self.encodeImages(imgs, allocator);
+            var image_tokens = try self.createImageTokens(image_features.?, allocator);
+            defer image_tokens.deinit(allocator);
 
-            try combined_tokens.appendSlice(image_tokens.items);
+            try combined_tokens.appendSlice(allocator, image_tokens.items);
         }
 
         // Add text tokens
-        try combined_tokens.appendSlice(text_tokens);
+        try combined_tokens.appendSlice(allocator, text_tokens);
 
         return .{
             .tokens = combined_tokens,
@@ -818,14 +927,14 @@ pub const MultiModalStats = struct {
     }
 
     pub fn printStats(self: *const MultiModalStats) void {
-        print("\n=== Multi-Modal Model Statistics ===\n");
+        print("\n=== Multi-Modal Model Statistics ===\n", .{});
         print("Images processed: {}\n", .{self.total_images_processed});
-        print("Total processing time: {d:.2f}ms\n", .{@as(f64, @floatFromInt(self.total_processing_time)) / 1000.0});
-        print("Average time per image: {d:.2f}ms\n", .{self.average_processing_time / 1000.0});
-        print("Peak memory usage: {d:.2f}MB\n", .{@as(f64, @floatFromInt(self.peak_memory_usage)) / (1024.0 * 1024.0)});
+        print("Total processing time: {d:.2}ms\n", .{@as(f64, @floatFromInt(self.total_processing_time)) / 1000.0});
+        print("Average time per image: {d:.2}ms\n", .{self.average_processing_time / 1000.0});
+        print("Peak memory usage: {d:.2}MB\n", .{@as(f64, @floatFromInt(self.peak_memory_usage)) / (1024.0 * 1024.0)});
         print("Vision encoder calls: {}\n", .{self.vision_encoder_calls});
         print("Projection calls: {}\n", .{self.projection_calls});
-        print("=====================================\n");
+        print("=====================================\n", .{});
     }
 };
 
@@ -842,11 +951,12 @@ pub const LayerNorm = struct {
 
     pub fn init(allocator: Allocator, dim: u32) !LayerNorm {
         const weight = try Matrix.init(allocator, 1, dim);
+        errdefer weight.deinit(allocator);
         const bias = try Matrix.init(allocator, 1, dim);
 
         // Initialize weight to 1.0 and bias to 0.0
-        for (weight.data) |*w| w.* = 1.0;
-        for (bias.data) |*b| b.* = 0.0;
+        @memset(weight.data, 1.0);
+        @memset(bias.data, 0.0);
 
         return LayerNorm{
             .weight = weight,
@@ -860,8 +970,10 @@ pub const LayerNorm = struct {
         self.bias.deinit(allocator);
     }
 
+    /// Normalize each row of `input` (one token per row, `cols == dim`)
     pub fn forward(self: *const LayerNorm, input: Matrix, allocator: Allocator) !Matrix {
-        var result = try input.clone(allocator);
+        if (input.cols != self.weight.cols) return error.IncompatibleShapes;
+        const result = try input.clone(allocator);
 
         // Apply layer normalization to each row
         for (0..result.rows) |row| {
@@ -903,19 +1015,22 @@ pub const MLP = struct {
     bias1: ?Matrix,
     /// Bias for second layer
     bias2: ?Matrix,
-    /// Dropout probability
+    /// Dropout probability (recorded for reference; not applied at inference)
     dropout: f32,
 
     pub fn init(allocator: Allocator, input_dim: u32, hidden_dim: u32, dropout: f32) !MLP {
         const linear1 = try Matrix.init(allocator, input_dim, hidden_dim);
+        errdefer linear1.deinit(allocator);
         const linear2 = try Matrix.init(allocator, hidden_dim, input_dim);
+        errdefer linear2.deinit(allocator);
         const bias1 = try Matrix.init(allocator, 1, hidden_dim);
+        errdefer bias1.deinit(allocator);
         const bias2 = try Matrix.init(allocator, 1, input_dim);
 
-        try initializeXavierUniform(linear1, allocator);
-        try initializeXavierUniform(linear2, allocator);
-        try initializeZeros(bias1);
-        try initializeZeros(bias2);
+        initializeXavierUniform(linear1);
+        initializeXavierUniform(linear2);
+        initializeZeros(bias1);
+        initializeZeros(bias2);
 
         return MLP{
             .linear1 = linear1,
@@ -929,61 +1044,76 @@ pub const MLP = struct {
     pub fn deinit(self: *MLP, allocator: Allocator) void {
         self.linear1.deinit(allocator);
         self.linear2.deinit(allocator);
-        if (self.bias1) |*bias| bias.deinit(allocator);
-        if (self.bias2) |*bias| bias.deinit(allocator);
+        if (self.bias1) |bias| bias.deinit(allocator);
+        if (self.bias2) |bias| bias.deinit(allocator);
     }
 
-    pub fn forward(self: *const MLP, input: Matrix, allocator: Allocator, blas: ?BlasInterface) !Matrix {
+    /// `[n, input_dim] -> GELU(x W1 + b1) W2 + b2 -> [n, input_dim]`
+    pub fn forward(self: *const MLP, input: Matrix, allocator: Allocator) !Matrix {
         // First linear layer
-        var hidden = try Matrix.matmul(input, self.linear1, allocator, blas);
+        const hidden = try Matrix.matmul(input, self.linear1, allocator);
+        defer hidden.deinit(allocator);
 
-        // Add bias
-        if (self.bias1) |bias| {
-            for (0..hidden.rows) |row| {
-                for (0..hidden.cols) |col| {
-                    hidden.data[row * hidden.cols + col] += bias.data[col];
-                }
-            }
-        }
+        if (self.bias1) |bias| addRowBias(hidden, bias);
 
         // Apply GELU activation
-        try Activation.applyActivation(hidden, .gelu, allocator);
+        applyActivation(hidden, .gelu);
 
         // Second linear layer
-        const output = try Matrix.matmul(hidden, self.linear2, allocator, blas);
-        hidden.deinit(allocator);
+        const output = try Matrix.matmul(hidden, self.linear2, allocator);
 
-        // Add bias
-        if (self.bias2) |bias| {
-            for (0..output.rows) |row| {
-                for (0..output.cols) |col| {
-                    output.data[row * output.cols + col] += bias.data[col];
-                }
-            }
-        }
+        if (self.bias2) |bias| addRowBias(output, bias);
 
         return output;
     }
 };
 
+/// Add a `[1, cols]` bias row to every row of `m`
+fn addRowBias(m: Matrix, bias: Matrix) void {
+    for (0..m.rows) |row| {
+        for (m.data[row * m.cols ..][0..m.cols], bias.data[0..m.cols]) |*v, b| v.* += b;
+    }
+}
+
 // Weight initialization functions
-fn initializeXavierUniform(matrix: Matrix, allocator: Allocator) !void {
-    _ = allocator;
+//
+// Weights are random but reproducible: each initializer starts from a seed
+// taken from a module-level counter, so a run always produces the same model
+// and two matrices initialized back to back still get different values.
+var init_seed: u64 = 0x5eed;
+
+fn nextSeed() u64 {
+    init_seed +%= 0x9e3779b97f4a7c15;
+    return init_seed;
+}
+
+/// SplitMix64 step: a tiny, fast generator, good enough for weight init.
+/// (Calling it inline is much cheaper than going through `std.Random` for
+/// the tens of millions of values a large projection needs.)
+inline fn splitMix64(state: *u64) u64 {
+    state.* +%= 0x9e3779b97f4a7c15;
+    var z = state.*;
+    z = (z ^ (z >> 30)) *% 0xbf58476d1ce4e5b9;
+    z = (z ^ (z >> 27)) *% 0x94d049bb133111eb;
+    return z ^ (z >> 31);
+}
+
+/// Xavier/Glorot uniform: U(-limit, limit) with limit = sqrt(6 / (fan_in + fan_out))
+fn initializeXavierUniform(matrix: Matrix) void {
     const fan_in = matrix.rows;
     const fan_out = matrix.cols;
     const limit = @sqrt(6.0 / @as(f32, @floatFromInt(fan_in + fan_out)));
 
-    var rng = std.Random.DefaultPrng.init(@intCast(std.time.microTimestamp()));
-    const random = rng.random();
-
+    var state = nextSeed();
     for (matrix.data) |*val| {
-        val.* = (random.float(f32) * 2.0 - 1.0) * limit;
+        // Top 24 bits -> uniform float in [0, 1)
+        const unit = @as(f32, @floatFromInt(splitMix64(&state) >> 40)) / 16777216.0;
+        val.* = (unit * 2.0 - 1.0) * limit;
     }
 }
 
-fn initializeNormal(matrix: Matrix, mean: f32, std_dev: f32, allocator: Allocator) !void {
-    _ = allocator;
-    var rng = std.Random.DefaultPrng.init(@intCast(std.time.microTimestamp()));
+fn initializeNormal(matrix: Matrix, mean: f32, std_dev: f32) void {
+    var rng = std.Random.DefaultPrng.init(nextSeed());
     const random = rng.random();
 
     for (matrix.data) |*val| {
@@ -991,10 +1121,8 @@ fn initializeNormal(matrix: Matrix, mean: f32, std_dev: f32, allocator: Allocato
     }
 }
 
-fn initializeZeros(matrix: Matrix) !void {
-    for (matrix.data) |*val| {
-        val.* = 0.0;
-    }
+fn initializeZeros(matrix: Matrix) void {
+    @memset(matrix.data, 0.0);
 }
 
 /// Image preprocessing utilities
@@ -1054,7 +1182,7 @@ pub const ImagePreprocess = struct {
     pub fn normalize(
         image: []f32, // [C, H, W]
         mean: [3]f32,
-        std: [3]f32,
+        std_dev: [3]f32,
         size: [2]u32, // [H, W]
     ) void {
         const h = size[0];
@@ -1063,7 +1191,7 @@ pub const ImagePreprocess = struct {
         for (0..3) |c| {
             const channel_offset = c * h * w;
             for (0..h * w) |i| {
-                image[channel_offset + i] = (image[channel_offset + i] - mean[c]) / std[c];
+                image[channel_offset + i] = (image[channel_offset + i] - mean[c]) / std_dev[c];
             }
         }
     }
@@ -1129,8 +1257,8 @@ pub const MultiModalEducational = struct {
 
 /// Educational function to demonstrate multi-modal processing
 pub fn demonstrateMultiModal(allocator: Allocator) !void {
-    print("\n=== ZigLlama Multi-Modal Models Educational Demo ===\n");
-    print("This demonstrates advanced multi-modal architectures for vision-language understanding.\n\n");
+    print("\n=== ZigLlama Multi-Modal Models Educational Demo ===\n", .{});
+    print("This demonstrates advanced multi-modal architectures for vision-language understanding.\n\n", .{});
 
     // Create a sample configuration
     const projection_config = ProjectionConfig{
@@ -1155,10 +1283,10 @@ pub fn demonstrateMultiModal(allocator: Allocator) !void {
         .projection_config = projection_config,
     };
 
-    print("Created LLaVA-style multi-modal configuration:\n");
-    print("- Vision: ViT-Base (768d, 12 layers, 16px patches)\n");
-    print("- Projection: 2-layer MLP (768 -> 2048 -> 4096)\n");
-    print("- Target: 4096d language model embeddings\n\n");
+    print("Created LLaVA-style multi-modal configuration:\n", .{});
+    print("- Vision: ViT-Base (768d, 12 layers, 16px patches)\n", .{});
+    print("- Projection: 2-layer MLP (768 -> 2048 -> 4096)\n", .{});
+    print("- Target: 4096d language model embeddings\n\n", .{});
 
     // Initialize multi-modal model
     var model = MultiModalModel.init(allocator, multi_modal_config) catch |err| {
@@ -1167,51 +1295,51 @@ pub fn demonstrateMultiModal(allocator: Allocator) !void {
     };
     defer model.deinit(allocator);
 
-    print("Model initialized successfully!\n");
+    print("Model initialized successfully!\n", .{});
     print("- Vision encoder: {} parameters\n", .{calculateViTParameters(multi_modal_config.vision_config)});
     print("- Projection layers: {} parameters\n", .{calculateProjectionParameters(projection_config)});
 
     // Demonstrate image processing concepts
-    print("\n=== Vision Transformer Concepts ===\n");
-    print("1. Patch Embeddings:\n");
-    print("   - Image (224x224x3) -> Patches (14x14 = 196 patches of 16x16)\n");
-    print("   - Each patch: 16x16x3 = 768 values -> Linear projection to 768d\n");
+    print("\n=== Vision Transformer Concepts ===\n", .{});
+    print("1. Patch Embeddings:\n", .{});
+    print("   - Image (224x224x3) -> Patches (14x14 = 196 patches of 16x16)\n", .{});
+    print("   - Each patch: 16x16x3 = 768 values -> Linear projection to 768d\n", .{});
 
-    print("\n2. Position Embeddings:\n");
-    print("   - Learnable 2D position encoding for spatial awareness\n");
-    print("   - Shape: [197, 768] (196 patches + 1 CLS token)\n");
+    print("\n2. Position Embeddings:\n", .{});
+    print("   - Learnable 2D position encoding for spatial awareness\n", .{});
+    print("   - Shape: [197, 768] (196 patches + 1 CLS token)\n", .{});
 
-    print("\n3. Transformer Processing:\n");
-    print("   - Self-attention allows global interaction between all patches\n");
-    print("   - Each layer: LayerNorm -> MultiHeadAttention -> LayerNorm -> MLP\n");
+    print("\n3. Transformer Processing:\n", .{});
+    print("   - Self-attention allows global interaction between all patches\n", .{});
+    print("   - Each layer: LayerNorm -> MultiHeadAttention -> LayerNorm -> MLP\n", .{});
 
-    print("\n=== Multi-Modal Fusion ===\n");
-    print("1. Vision Feature Extraction:\n");
-    print("   - ViT processes image patches through transformer layers\n");
-    print("   - CLS token provides global image representation\n");
+    print("\n=== Multi-Modal Fusion ===\n", .{});
+    print("1. Vision Feature Extraction:\n", .{});
+    print("   - ViT processes image patches through transformer layers\n", .{});
+    print("   - CLS token provides global image representation\n", .{});
 
-    print("\n2. Cross-Modal Projection:\n");
-    print("   - Projects vision features (768d) to language space (4096d)\n");
-    print("   - Enables seamless integration with language model\n");
+    print("\n2. Cross-Modal Projection:\n", .{});
+    print("   - Projects vision features (768d) to language space (4096d)\n", .{});
+    print("   - Enables seamless integration with language model\n", .{});
 
-    print("\n3. Token Integration:\n");
-    print("   - Image features become 'tokens' in language model input\n");
-    print("   - Special image tokens mark vision content boundaries\n");
+    print("\n3. Token Integration:\n", .{});
+    print("   - Image features become 'tokens' in language model input\n", .{});
+    print("   - Special image tokens mark vision content boundaries\n", .{});
 
     const concepts = MultiModalEducational.concepts;
-    print("\n=== Key Concepts Explained ===\n");
+    print("\n=== Key Concepts Explained ===\n", .{});
     print("Vision Transformers: {s}\n", .{concepts.vision_transformers});
     print("\nPatch Embedding: {s}\n", .{concepts.patch_embedding});
     print("\nMulti-Modal Fusion: {s}\n", .{concepts.multi_modal_fusion});
 
-    print("\n=== Multi-Modal Models Successfully Implemented! ===\n");
-    print("ZigLlama now supports:\n");
-    print("✓ Vision Transformers (ViT) with flexible architectures\n");
-    print("✓ Multi-modal projection layers (Linear, MLP, Cross-attention, Gated)\n");
-    print("✓ Image preprocessing and tokenization\n");
-    print("✓ LLaVA, CLIP, BLIP architecture support\n");
-    print("✓ Comprehensive performance monitoring\n");
-    print("✓ Educational documentation and examples\n");
+    print("\n=== Multi-Modal Models Successfully Implemented! ===\n", .{});
+    print("ZigLlama now supports:\n", .{});
+    print("✓ Vision Transformers (ViT) with flexible architectures\n", .{});
+    print("✓ Multi-modal projection layers (Linear, MLP, Cross-attention, Gated)\n", .{});
+    print("✓ Image preprocessing and tokenization\n", .{});
+    print("✓ LLaVA, CLIP, BLIP architecture support\n", .{});
+    print("✓ Comprehensive performance monitoring\n", .{});
+    print("✓ Educational documentation and examples\n", .{});
 }
 
 // Helper functions for parameter counting

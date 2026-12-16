@@ -10,9 +10,9 @@ const testing = std.testing;
 test "basic linear algebra layer compilation" {
     // This test just ensures the code compiles
     const f32_width = switch (@import("builtin").cpu.arch) {
-        .x86_64 => 8,  // AVX
+        .x86_64 => 8, // AVX
         .aarch64 => 4, // NEON
-        else => 1,     // Scalar fallback
+        else => 1, // Scalar fallback
     };
 
     try testing.expect(f32_width >= 1);

@@ -265,7 +265,7 @@ pub const GGUFReader = struct {
             .allocator = allocator,
             .header = undefined,
             .metadata = HashMap([]const u8, GGUFValue, StringContext, std.hash_map.default_max_load_percentage).init(allocator),
-            .tensors = ArrayList(GGUFTensorInfo).init(allocator),
+            .tensors = .empty,
             .alignment = 32, // Default alignment
             .data_offset = 0,
         };
@@ -291,26 +291,26 @@ pub const GGUFReader = struct {
         for (self.tensors.items) |tensor_info| {
             tensor_info.deinit(self.allocator);
         }
-        self.tensors.deinit();
+        self.tensors.deinit(self.allocator);
 
         self.file.close();
     }
 
     /// Parse file header
     fn parseHeader(self: *GGUFReader) !void {
-        const reader = self.file.reader();
+        const reader = self.file.deprecatedReader();
 
-        self.header.magic = try reader.readIntLittle(u32);
-        self.header.version = try reader.readIntLittle(u32);
-        self.header.tensor_count = try reader.readIntLittle(u64);
-        self.header.metadata_kv_count = try reader.readIntLittle(u64);
+        self.header.magic = try reader.readInt(u32, .little);
+        self.header.version = try reader.readInt(u32, .little);
+        self.header.tensor_count = try reader.readInt(u64, .little);
+        self.header.metadata_kv_count = try reader.readInt(u64, .little);
 
         try self.header.validate();
     }
 
     /// Parse metadata section
     fn parseMetadata(self: *GGUFReader) !void {
-        const reader = self.file.reader();
+        const reader = self.file.deprecatedReader();
 
         for (0..self.header.metadata_kv_count) |_| {
             // Read key
@@ -318,7 +318,7 @@ pub const GGUFReader = struct {
             errdefer self.allocator.free(key);
 
             // Read value type
-            const value_type = @as(GGUFType, @enumFromInt(try reader.readIntLittle(u32)));
+            const value_type = @as(GGUFType, @enumFromInt(try reader.readInt(u32, .little)));
 
             // Read value
             const value = try self.readValue(reader, value_type);
@@ -339,7 +339,7 @@ pub const GGUFReader = struct {
 
     /// Parse tensor information
     fn parseTensors(self: *GGUFReader) !void {
-        const reader = self.file.reader();
+        const reader = self.file.deprecatedReader();
 
         for (0..self.header.tensor_count) |_| {
             // Read tensor name
@@ -347,21 +347,21 @@ pub const GGUFReader = struct {
             errdefer self.allocator.free(name);
 
             // Read number of dimensions
-            const n_dimensions = try reader.readIntLittle(u32);
+            const n_dimensions = try reader.readInt(u32, .little);
 
             // Read dimension sizes
             var dimensions = try self.allocator.alloc(u64, n_dimensions);
             errdefer self.allocator.free(dimensions);
 
             for (0..n_dimensions) |i| {
-                dimensions[i] = try reader.readIntLittle(u64);
+                dimensions[i] = try reader.readInt(u64, .little);
             }
 
             // Read tensor type
-            const ggml_type = @as(GGMLType, @enumFromInt(try reader.readIntLittle(u32)));
+            const ggml_type = @as(GGMLType, @enumFromInt(try reader.readInt(u32, .little)));
 
             // Read offset (will be updated later)
-            const offset = try reader.readIntLittle(u64);
+            const offset = try reader.readInt(u64, .little);
 
             const tensor_info = GGUFTensorInfo{
                 .name = name,
@@ -370,7 +370,7 @@ pub const GGUFReader = struct {
                 .offset = offset,
             };
 
-            try self.tensors.append(tensor_info);
+            try self.tensors.append(self.allocator, tensor_info);
         }
 
         // Calculate data offset (aligned)
@@ -380,7 +380,7 @@ pub const GGUFReader = struct {
 
     /// Read a string from the file
     fn readString(self: *GGUFReader, reader: anytype) ![]u8 {
-        const length = try reader.readIntLittle(u64);
+        const length = try reader.readInt(u64, .little);
         if (length > 1024 * 1024) { // Sanity check: 1MB max string
             return error.StringTooLong;
         }
@@ -388,50 +388,50 @@ pub const GGUFReader = struct {
         const string = try self.allocator.alloc(u8, length);
         errdefer self.allocator.free(string);
 
-        _ = try reader.readAll(string);
+        try reader.readNoEof(string);
         return string;
     }
 
     /// Read a value of the given type
     fn readValue(self: *GGUFReader, reader: anytype, value_type: GGUFType) !GGUFValue {
         return switch (value_type) {
-            .UINT8 => GGUFValue{ .UINT8 = try reader.readIntLittle(u8) },
-            .INT8 => GGUFValue{ .INT8 = @as(i8, @bitCast(try reader.readIntLittle(u8))) },
-            .UINT16 => GGUFValue{ .UINT16 = try reader.readIntLittle(u16) },
-            .INT16 => GGUFValue{ .INT16 = @as(i16, @bitCast(try reader.readIntLittle(u16))) },
-            .UINT32 => GGUFValue{ .UINT32 = try reader.readIntLittle(u32) },
-            .INT32 => GGUFValue{ .INT32 = @as(i32, @bitCast(try reader.readIntLittle(u32))) },
-            .FLOAT32 => GGUFValue{ .FLOAT32 = @as(f32, @bitCast(try reader.readIntLittle(u32))) },
-            .BOOL => GGUFValue{ .BOOL = (try reader.readIntLittle(u8)) != 0 },
+            .UINT8 => GGUFValue{ .UINT8 = try reader.readInt(u8, .little) },
+            .INT8 => GGUFValue{ .INT8 = @as(i8, @bitCast(try reader.readInt(u8, .little))) },
+            .UINT16 => GGUFValue{ .UINT16 = try reader.readInt(u16, .little) },
+            .INT16 => GGUFValue{ .INT16 = @as(i16, @bitCast(try reader.readInt(u16, .little))) },
+            .UINT32 => GGUFValue{ .UINT32 = try reader.readInt(u32, .little) },
+            .INT32 => GGUFValue{ .INT32 = @as(i32, @bitCast(try reader.readInt(u32, .little))) },
+            .FLOAT32 => GGUFValue{ .FLOAT32 = @as(f32, @bitCast(try reader.readInt(u32, .little))) },
+            .BOOL => GGUFValue{ .BOOL = (try reader.readInt(u8, .little)) != 0 },
             .STRING => GGUFValue{ .STRING = try self.readString(reader) },
-            .UINT64 => GGUFValue{ .UINT64 = try reader.readIntLittle(u64) },
-            .INT64 => GGUFValue{ .INT64 = @as(i64, @bitCast(try reader.readIntLittle(u64))) },
-            .FLOAT64 => GGUFValue{ .FLOAT64 = @as(f64, @bitCast(try reader.readIntLittle(u64))) },
+            .UINT64 => GGUFValue{ .UINT64 = try reader.readInt(u64, .little) },
+            .INT64 => GGUFValue{ .INT64 = @as(i64, @bitCast(try reader.readInt(u64, .little))) },
+            .FLOAT64 => GGUFValue{ .FLOAT64 = @as(f64, @bitCast(try reader.readInt(u64, .little))) },
             .ARRAY => {
-                const element_type = @as(GGUFType, @enumFromInt(try reader.readIntLittle(u32)));
-                const length = try reader.readIntLittle(u64);
+                const element_type = @as(GGUFType, @enumFromInt(try reader.readInt(u32, .little)));
+                const length = try reader.readInt(u64, .little);
 
                 if (element_type == .STRING) {
                     // For string arrays, read each length-prefixed string and
                     // store them concatenated with u64 length prefixes
-                    var string_data = ArrayList(u8).init(self.allocator);
-                    errdefer string_data.deinit();
+                    var string_data: ArrayList(u8) = .empty;
+                    errdefer string_data.deinit(self.allocator);
 
                     for (0..@as(usize, @intCast(length))) |_| {
-                        const str_len = try reader.readIntLittle(u64);
+                        const str_len = try reader.readInt(u64, .little);
                         // Write length prefix
                         const len_bytes = std.mem.asBytes(&str_len);
-                        try string_data.appendSlice(len_bytes);
+                        try string_data.appendSlice(self.allocator, len_bytes);
                         // Read and store string data
                         const old_len = string_data.items.len;
-                        try string_data.resize(old_len + @as(usize, @intCast(str_len)));
-                        _ = try reader.readAll(string_data.items[old_len..]);
+                        try string_data.resize(self.allocator, old_len + @as(usize, @intCast(str_len)));
+                        try reader.readNoEof(string_data.items[old_len..]);
                     }
 
                     return GGUFValue{ .ARRAY = GGUFArray{
                         .element_type = element_type,
                         .length = length,
-                        .data = try string_data.toOwnedSlice(),
+                        .data = try string_data.toOwnedSlice(self.allocator),
                     } };
                 }
 
@@ -444,7 +444,7 @@ pub const GGUFReader = struct {
                 }
 
                 const data = try self.allocator.alloc(u8, @intCast(data_size));
-                _ = try reader.readAll(data);
+                try reader.readNoEof(data);
 
                 return GGUFValue{ .ARRAY = GGUFArray{
                     .element_type = element_type,
@@ -493,7 +493,7 @@ pub const GGUFReader = struct {
         const tensor_data = try self.allocator.alloc(u8, data_size);
         defer self.allocator.free(tensor_data);
 
-        _ = try self.file.reader().readAll(tensor_data);
+        try self.file.deprecatedReader().readNoEof(tensor_data);
 
         // Convert data based on type
         switch (tensor_info.ggml_type) {
@@ -805,18 +805,18 @@ test "GGUF string array reading" {
     const allocator = testing.allocator;
 
     // Build a string array manually: two strings "hello" and "world"
-    var data = ArrayList(u8).init(allocator);
-    defer data.deinit();
+    var data: ArrayList(u8) = .empty;
+    defer data.deinit(allocator);
 
     // String 1: "hello" (length=5)
     const len1: u64 = 5;
-    try data.appendSlice(std.mem.asBytes(&len1));
-    try data.appendSlice("hello");
+    try data.appendSlice(allocator, std.mem.asBytes(&len1));
+    try data.appendSlice(allocator, "hello");
 
     // String 2: "world" (length=5)
     const len2: u64 = 5;
-    try data.appendSlice(std.mem.asBytes(&len2));
-    try data.appendSlice("world");
+    try data.appendSlice(allocator, std.mem.asBytes(&len2));
+    try data.appendSlice(allocator, "world");
 
     const arr = GGUFArray{
         .element_type = .STRING,

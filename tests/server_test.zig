@@ -1,6 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
-const http_server = @import("../src/server/http_server.zig");
+const http_server = @import("zigllm").server.http_server;
 
 test "HTTP server configuration" {
     const config = http_server.ServerConfig{
@@ -37,15 +37,7 @@ test "Chat completion request parsing" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.ChatCompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
-        std.log.err("Failed to parse chat completion request: {}", .{err});
-        return;
-    };
+    const parsed = try std.json.parseFromSlice(http_server.ChatCompletionRequest, allocator, json_request, .{});
     defer parsed.deinit();
 
     const request = parsed.value;
@@ -73,15 +65,7 @@ test "Completion request parsing" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.CompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
-        std.log.err("Failed to parse completion request: {}", .{err});
-        return;
-    };
+    const parsed = try std.json.parseFromSlice(http_server.CompletionRequest, allocator, json_request, .{});
     defer parsed.deinit();
 
     const request = parsed.value;
@@ -107,10 +91,7 @@ test "Server initialization and cleanup" {
         .log_requests = false,
     };
 
-    var server = http_server.ZigLlamaServer.init(allocator, config) catch |err| {
-        std.log.err("Failed to initialize server: {}", .{err});
-        return;
-    };
+    var server = try http_server.ZigLlamaServer.init(allocator, config);
     defer server.deinit();
 
     try testing.expect(server.config.port == 8081);
@@ -139,10 +120,6 @@ test "Generation result management" {
 }
 
 test "Model list response structure" {
-    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-    defer _ = gpa.deinit();
-    const allocator = gpa.allocator();
-
     const models = [_]http_server.ModelInfo{
         .{
             .id = "llama-7b",
@@ -222,15 +199,7 @@ test "Advanced sampling parameters parsing" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.CompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
-        std.log.err("Failed to parse advanced sampling request: {}", .{err});
-        return;
-    };
+    const parsed = try std.json.parseFromSlice(http_server.CompletionRequest, allocator, json_request, .{});
     defer parsed.deinit();
 
     const request = parsed.value;
@@ -258,15 +227,7 @@ test "Grammar constraint support" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.CompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
-        std.log.err("Failed to parse grammar request: {}", .{err});
-        return;
-    };
+    const parsed = try std.json.parseFromSlice(http_server.CompletionRequest, allocator, json_request, .{});
     defer parsed.deinit();
 
     const request = parsed.value;
@@ -275,5 +236,83 @@ test "Grammar constraint support" {
     try testing.expect(std.mem.eql(u8, request.grammar_type.?, "json_schema"));
 }
 
-// Integration tests would go here if we had a test HTTP client
-// For now, these structural tests ensure the server components work correctly
+/// Feed raw HTTP/1.1 requests to the server through in-memory streams (no
+/// sockets) and return everything it wrote back.
+fn roundTrip(server: *http_server.ZigLlamaServer, raw_requests: []const u8) ![]u8 {
+    var in: std.Io.Reader = .fixed(raw_requests);
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    errdefer out.deinit();
+    server.serveStream(&in, &out.writer);
+    return out.toOwnedSlice();
+}
+
+test "HTTP round trip over in-memory streams" {
+    const allocator = testing.allocator;
+    var server = try http_server.ZigLlamaServer.init(allocator, .{ .log_requests = false });
+    defer server.deinit();
+
+    const chat_body =
+        \\{"model":"llama-7b","messages":[{"role":"user","content":"Hello"}],"unknown_field":1}
+    ;
+    const requests = "GET /health HTTP/1.1\r\nhost: x\r\n\r\n" ++
+        "GET /v1/models HTTP/1.1\r\nhost: x\r\n\r\n" ++
+        std.fmt.comptimePrint("POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\ncontent-length: {d}\r\n\r\n", .{chat_body.len}) ++ chat_body ++
+        "POST /v1/completions HTTP/1.1\r\nhost: x\r\ncontent-length: 8\r\n\r\nnot json" ++
+        "GET /nope HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\r\n";
+
+    const output = try roundTrip(&server, requests);
+    defer allocator.free(output);
+
+    // Five responses, in order. Each status line follows the previous
+    // response's body directly (no separator), so search rather than split.
+    var statuses: std.ArrayList([]const u8) = .empty;
+    defer statuses.deinit(allocator);
+    var pos: usize = 0;
+    while (std.mem.indexOfPos(u8, output, pos, "HTTP/1.1 ")) |start| {
+        const end = std.mem.indexOfPos(u8, output, start, "\r\n").?;
+        try statuses.append(allocator, output[start..end]);
+        pos = end;
+    }
+    try testing.expectEqual(@as(usize, 5), statuses.items.len);
+    try testing.expectEqualStrings("HTTP/1.1 200 OK", statuses.items[0]);
+    try testing.expectEqualStrings("HTTP/1.1 200 OK", statuses.items[1]);
+    try testing.expectEqualStrings("HTTP/1.1 200 OK", statuses.items[2]);
+    try testing.expectEqualStrings("HTTP/1.1 400 Bad Request", statuses.items[3]);
+    try testing.expectEqualStrings("HTTP/1.1 404 Not Found", statuses.items[4]);
+
+    try testing.expect(std.mem.indexOf(u8, output, "\"status\":\"healthy\"") != null);
+    try testing.expect(std.mem.indexOf(u8, output, "\"object\":\"list\"") != null);
+    try testing.expect(std.mem.indexOf(u8, output, "\"object\":\"chat.completion\"") != null);
+    try testing.expect(std.mem.indexOf(u8, output, "access-control-allow-origin: *") != null);
+}
+
+test "API key is enforced" {
+    const allocator = testing.allocator;
+    var server = try http_server.ZigLlamaServer.init(allocator, .{ .api_key = "secret", .log_requests = false });
+    defer server.deinit();
+
+    const output = try roundTrip(&server, "GET /health HTTP/1.1\r\nhost: x\r\n\r\n" ++
+        "GET /health HTTP/1.1\r\nhost: x\r\nauthorization: Bearer secret\r\nconnection: close\r\n\r\n");
+    defer allocator.free(output);
+
+    const first = std.mem.indexOf(u8, output, "HTTP/1.1 401 Unauthorized").?;
+    const second = std.mem.lastIndexOf(u8, output, "HTTP/1.1 200 OK").?;
+    try testing.expect(first < second);
+}
+
+test "Streaming chat completion uses server-sent events" {
+    const allocator = testing.allocator;
+    var server = try http_server.ZigLlamaServer.init(allocator, .{ .log_requests = false });
+    defer server.deinit();
+
+    const body =
+        \\{"model":"llama-7b","messages":[{"role":"user","content":"Hi"}],"stream":true}
+    ;
+    const output = try roundTrip(&server, std.fmt.comptimePrint("POST /v1/chat/completions HTTP/1.1\r\nhost: x\r\ncontent-length: {d}\r\nconnection: close\r\n\r\n", .{body.len}) ++ body);
+    defer allocator.free(output);
+
+    try testing.expect(std.mem.indexOf(u8, output, "content-type: text/event-stream") != null);
+    try testing.expect(std.mem.indexOf(u8, output, "data: {\"id\":") != null);
+    try testing.expect(std.mem.indexOf(u8, output, "\"object\":\"chat.completion.chunk\"") != null);
+    try testing.expect(std.mem.indexOf(u8, output, "data: [DONE]") != null);
+}

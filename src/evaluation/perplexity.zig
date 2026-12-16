@@ -145,7 +145,7 @@ pub const PerplexityEvaluator = struct {
         }
 
         // Calculate log probabilities for each token
-        var token_log_probs = try self.allocator.alloc(f64, tokens.len);
+        const token_log_probs = try self.allocator.alloc(f64, tokens.len);
         var total_log_prob: f64 = 0.0;
         var processed_tokens: usize = 0;
 
@@ -172,15 +172,14 @@ pub const PerplexityEvaluator = struct {
         const log_perplexity = -avg_log_prob;
         const perplexity = math.exp(log_perplexity);
 
-        const bits_per_token = log_perplexity / math.ln(2.0);
+        const bits_per_token = log_perplexity / math.ln2;
         const bits_per_char = bits_per_token * @as(f64, @floatFromInt(processed_tokens)) / @as(f64, @floatFromInt(text.len));
 
         const end_time = std.time.milliTimestamp();
         const evaluation_time = @as(u64, @intCast(end_time - start_time));
 
         if (self.config.verbose) {
-            std.log.info("Perplexity: {d:.2f}, Bits/token: {d:.2f}, Time: {d}ms",
-                         .{ perplexity, bits_per_token, evaluation_time });
+            std.log.info("Perplexity: {d:.2}, Bits/token: {d:.2}, Time: {d}ms", .{ perplexity, bits_per_token, evaluation_time });
         }
 
         return PerplexityResult{
@@ -205,8 +204,8 @@ pub const PerplexityEvaluator = struct {
             std.log.info("Evaluating dataset with {d} sequences", .{dataset.sequences.len});
         }
 
-        var all_token_log_probs = std.ArrayList(f64).init(self.allocator);
-        defer all_token_log_probs.deinit();
+        var all_token_log_probs: std.ArrayList(f64) = .empty;
+        defer all_token_log_probs.deinit(self.allocator);
 
         var sequence_perplexities = try self.allocator.alloc(f64, dataset.sequences.len);
         var total_tokens: usize = 0;
@@ -228,7 +227,7 @@ pub const PerplexityEvaluator = struct {
             total_chars += result.total_chars;
 
             // Add token log probabilities
-            try all_token_log_probs.appendSlice(result.token_log_probs);
+            try all_token_log_probs.appendSlice(self.allocator, result.token_log_probs);
 
             // Add to total log probability
             for (result.token_log_probs) |log_prob| {
@@ -241,15 +240,14 @@ pub const PerplexityEvaluator = struct {
         const log_perplexity = -avg_log_prob;
         const perplexity = math.exp(log_perplexity);
 
-        const bits_per_token = log_perplexity / math.ln(2.0);
+        const bits_per_token = log_perplexity / math.ln2;
         const bits_per_char = bits_per_token * @as(f64, @floatFromInt(total_tokens)) / @as(f64, @floatFromInt(total_chars));
 
         const end_time = std.time.milliTimestamp();
         const evaluation_time = @as(u64, @intCast(end_time - start_time));
 
         if (self.config.verbose) {
-            std.log.info("Dataset perplexity: {d:.2f}, Total tokens: {d}, Time: {d}ms",
-                         .{ perplexity, total_tokens, evaluation_time });
+            std.log.info("Dataset perplexity: {d:.2}, Total tokens: {d}, Time: {d}ms", .{ perplexity, total_tokens, evaluation_time });
         }
 
         return PerplexityResult{
@@ -259,7 +257,7 @@ pub const PerplexityEvaluator = struct {
             .bits_per_token = bits_per_token,
             .total_tokens = total_tokens,
             .total_chars = total_chars,
-            .token_log_probs = try all_token_log_probs.toOwnedSlice(),
+            .token_log_probs = try all_token_log_probs.toOwnedSlice(self.allocator),
             .sequence_perplexities = sequence_perplexities,
             .evaluation_time_ms = evaluation_time,
             .peak_memory_usage = 0,
@@ -267,24 +265,23 @@ pub const PerplexityEvaluator = struct {
     }
 
     /// Tokenize text using the configured tokenizer
-    fn tokenizeText(self: *Self, text: []const u8) ![]u32 {
+    pub fn tokenizeText(self: *Self, text: []const u8) ![]u32 {
         // Simplified tokenization - in practice would use real tokenizer
-        _ = self;
 
-        var tokens = std.ArrayList(u32).init(self.allocator);
-        defer tokens.deinit();
+        var tokens: std.ArrayList(u32) = .empty;
+        defer tokens.deinit(self.allocator);
 
         // Simple word-based tokenization for demonstration
-        var words = std.mem.split(u8, text, " ");
+        var words = std.mem.splitScalar(u8, text, ' ');
         while (words.next()) |word| {
             if (word.len > 0) {
                 // Hash word to create token ID (simplified)
                 const token_id = @as(u32, @truncate(std.hash_map.hashString(word)));
-                try tokens.append(token_id % 50000); // Keep within vocab range
+                try tokens.append(self.allocator, token_id % 50000); // Keep within vocab range
             }
         }
 
-        return try tokens.toOwnedSlice();
+        return try tokens.toOwnedSlice(self.allocator);
     }
 
     /// Calculate log probabilities for a sequence of tokens
@@ -346,8 +343,7 @@ pub const PerplexityEvaluator = struct {
             const copy_count = window_tokens.len - start_offset;
 
             if (copy_start + copy_count <= token_log_probs.len) {
-                @memcpy(token_log_probs[copy_start..copy_start + copy_count],
-                       window_log_probs[start_offset..]);
+                @memcpy(token_log_probs[copy_start .. copy_start + copy_count], window_log_probs[start_offset..]);
 
                 for (window_log_probs[start_offset..]) |log_prob| {
                     total_log_prob.* += log_prob;
@@ -399,8 +395,8 @@ pub const BenchmarkSuite = struct {
     pub fn runBenchmark(self: *Self) !BenchmarkResults {
         const start_time = std.time.milliTimestamp();
 
-        std.log.info("🚀 Starting ZigLlama Benchmark Suite");
-        std.log.info("=====================================");
+        std.log.info("🚀 Starting ZigLlama Benchmark Suite", .{});
+        std.log.info("=====================================", .{});
 
         var results = std.HashMap([]const u8, PerplexityResult, std.hash_map.StringContext, std.hash_map.default_max_load_percentage).init(self.allocator);
         var dataset_iterator = self.datasets.iterator();
@@ -414,10 +410,10 @@ pub const BenchmarkSuite = struct {
 
             const result = try self.evaluator.evaluateDataset(dataset);
 
-            std.log.info("   Perplexity: {d:.2f}", .{result.perplexity});
-            std.log.info("   Bits/token: {d:.2f}", .{result.bits_per_token});
+            std.log.info("   Perplexity: {d:.2}", .{result.perplexity});
+            std.log.info("   Bits/token: {d:.2}", .{result.bits_per_token});
             std.log.info("   Time: {d}ms", .{result.evaluation_time_ms});
-            std.log.info("");
+            std.log.info("", .{});
 
             const owned_name = try self.allocator.dupe(u8, dataset_name);
             try results.put(owned_name, result);
@@ -435,37 +431,42 @@ pub const BenchmarkSuite = struct {
 
     /// Generate synthetic dataset for testing
     pub fn generateSyntheticDataset(self: *Self, name: []const u8, num_sequences: usize, avg_length: usize) !void {
-        var sequences = try self.allocator.alloc([]u8, num_sequences);
+        const sequences = try self.allocator.alloc([]const u8, num_sequences);
+        var filled: usize = 0;
+        errdefer {
+            for (sequences[0..filled]) |seq| self.allocator.free(seq);
+            self.allocator.free(sequences);
+        }
         var rng = std.Random.DefaultPrng.init(@intCast(std.time.timestamp()));
         const random = rng.random();
 
         // Common words for synthetic text generation
         const words = [_][]const u8{
-            "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog",
-            "hello", "world", "this", "is", "a", "test", "of", "the",
-            "language", "model", "evaluation", "system", "with", "various",
-            "words", "and", "phrases", "to", "create", "realistic", "text",
-            "sequences", "for", "perplexity", "measurement", "in", "our",
-            "educational", "implementation", "using", "zig", "programming",
+            "the",         "quick", "brown",      "fox",         "jumps",          "over",      "lazy",  "dog",
+            "hello",       "world", "this",       "is",          "a",              "test",      "of",    "the",
+            "language",    "model", "evaluation", "system",      "with",           "various",   "words", "and",
+            "phrases",     "to",    "create",     "realistic",   "text",           "sequences", "for",   "perplexity",
+            "measurement", "in",    "our",        "educational", "implementation", "using",     "zig",   "programming",
         };
 
-        for (sequences, 0..) |*sequence, i| {
+        for (sequences) |*sequence| {
             // Vary sequence length around average
             const length_variation = random.intRangeAtMost(i32, -@as(i32, @intCast(avg_length / 4)), @intCast(avg_length / 4));
             const target_length = @as(usize, @intCast(@as(i32, @intCast(avg_length)) + length_variation));
 
-            var text = std.ArrayList(u8).init(self.allocator);
-            defer text.deinit();
+            var text: std.ArrayList(u8) = .empty;
+            defer text.deinit(self.allocator);
 
             while (text.items.len < target_length) {
                 const word = words[random.intRangeAtMost(usize, 0, words.len - 1)];
-                try text.appendSlice(word);
+                try text.appendSlice(self.allocator, word);
                 if (text.items.len < target_length) {
-                    try text.append(' ');
+                    try text.append(self.allocator, ' ');
                 }
             }
 
-            sequence.* = try text.toOwnedSlice();
+            sequence.* = try text.toOwnedSlice(self.allocator);
+            filled += 1;
         }
 
         const dataset = EvaluationDataset{
@@ -497,11 +498,11 @@ pub const BenchmarkResults = struct {
 
     /// Print detailed benchmark report
     pub fn printReport(self: *BenchmarkResults) void {
-        std.log.info("🎯 ZigLlama Benchmark Results");
-        std.log.info("==============================");
+        std.log.info("🎯 ZigLlama Benchmark Results", .{});
+        std.log.info("==============================", .{});
         std.log.info("Total evaluation time: {d}ms", .{self.total_time_ms});
         std.log.info("Datasets evaluated: {d}", .{self.results.count()});
-        std.log.info("");
+        std.log.info("", .{});
 
         var iterator = self.results.iterator();
         var total_perplexity: f64 = 0.0;
@@ -513,14 +514,14 @@ pub const BenchmarkResults = struct {
             const result = entry.value_ptr.*;
 
             std.log.info("📊 Dataset: {s}", .{dataset_name});
-            std.log.info("   Perplexity: {d:.2f}", .{result.perplexity});
-            std.log.info("   Log perplexity: {d:.3f}", .{result.log_perplexity});
-            std.log.info("   Bits/token: {d:.2f}", .{result.bits_per_token});
-            std.log.info("   Bits/char: {d:.2f}", .{result.bits_per_char});
+            std.log.info("   Perplexity: {d:.2}", .{result.perplexity});
+            std.log.info("   Log perplexity: {d:.3}", .{result.log_perplexity});
+            std.log.info("   Bits/token: {d:.2}", .{result.bits_per_token});
+            std.log.info("   Bits/char: {d:.2}", .{result.bits_per_char});
             std.log.info("   Tokens: {d}", .{result.total_tokens});
             std.log.info("   Characters: {d}", .{result.total_chars});
             std.log.info("   Time: {d}ms", .{result.evaluation_time_ms});
-            std.log.info("");
+            std.log.info("", .{});
 
             total_perplexity += result.perplexity;
             total_bits_per_token += result.bits_per_token;
@@ -531,14 +532,14 @@ pub const BenchmarkResults = struct {
             const avg_perplexity = total_perplexity / @as(f64, @floatFromInt(count));
             const avg_bits_per_token = total_bits_per_token / @as(f64, @floatFromInt(count));
 
-            std.log.info("📈 Summary Statistics");
-            std.log.info("====================");
-            std.log.info("Average perplexity: {d:.2f}", .{avg_perplexity});
-            std.log.info("Average bits/token: {d:.2f}", .{avg_bits_per_token});
+            std.log.info("📈 Summary Statistics", .{});
+            std.log.info("====================", .{});
+            std.log.info("Average perplexity: {d:.2}", .{avg_perplexity});
+            std.log.info("Average bits/token: {d:.2}", .{avg_bits_per_token});
         }
 
-        std.log.info("");
-        std.log.info("🦙 ZigLlama: Educational Excellence with Production Metrics ✨");
+        std.log.info("", .{});
+        std.log.info("🦙 ZigLlama: Educational Excellence with Production Metrics ✨", .{});
     }
 
     /// Save results to JSON file
@@ -547,42 +548,42 @@ pub const BenchmarkResults = struct {
         defer file.close();
 
         // Create simplified JSON structure (in practice would use a JSON library)
-        var json = std.ArrayList(u8).init(allocator);
-        defer json.deinit();
+        var json: std.ArrayList(u8) = .empty;
+        defer json.deinit(allocator);
 
-        try json.appendSlice("{\n");
-        try json.appendSlice("  \"timestamp\": ");
-        try std.fmt.format(json.writer(), "{d}", .{self.timestamp});
-        try json.appendSlice(",\n");
-        try json.appendSlice("  \"total_time_ms\": ");
-        try std.fmt.format(json.writer(), "{d}", .{self.total_time_ms});
-        try json.appendSlice(",\n");
-        try json.appendSlice("  \"results\": {\n");
+        try json.appendSlice(allocator, "{\n");
+        try json.appendSlice(allocator, "  \"timestamp\": ");
+        try std.fmt.format(json.writer(allocator), "{d}", .{self.timestamp});
+        try json.appendSlice(allocator, ",\n");
+        try json.appendSlice(allocator, "  \"total_time_ms\": ");
+        try std.fmt.format(json.writer(allocator), "{d}", .{self.total_time_ms});
+        try json.appendSlice(allocator, ",\n");
+        try json.appendSlice(allocator, "  \"results\": {\n");
 
         var iterator = self.results.iterator();
         var first = true;
         while (iterator.next()) |entry| {
-            if (!first) try json.appendSlice(",\n");
+            if (!first) try json.appendSlice(allocator, ",\n");
             first = false;
 
             const dataset_name = entry.key_ptr.*;
             const result = entry.value_ptr.*;
 
-            try json.appendSlice("    \"");
-            try json.appendSlice(dataset_name);
-            try json.appendSlice("\": {\n");
-            try json.appendSlice("      \"perplexity\": ");
-            try std.fmt.format(json.writer(), "{d:.2f}", .{result.perplexity});
-            try json.appendSlice(",\n      \"bits_per_token\": ");
-            try std.fmt.format(json.writer(), "{d:.2f}", .{result.bits_per_token});
-            try json.appendSlice(",\n      \"total_tokens\": ");
-            try std.fmt.format(json.writer(), "{d}", .{result.total_tokens});
-            try json.appendSlice(",\n      \"evaluation_time_ms\": ");
-            try std.fmt.format(json.writer(), "{d}", .{result.evaluation_time_ms});
-            try json.appendSlice("\n    }");
+            try json.appendSlice(allocator, "    \"");
+            try json.appendSlice(allocator, dataset_name);
+            try json.appendSlice(allocator, "\": {\n");
+            try json.appendSlice(allocator, "      \"perplexity\": ");
+            try std.fmt.format(json.writer(allocator), "{d:.2}", .{result.perplexity});
+            try json.appendSlice(allocator, ",\n      \"bits_per_token\": ");
+            try std.fmt.format(json.writer(allocator), "{d:.2}", .{result.bits_per_token});
+            try json.appendSlice(allocator, ",\n      \"total_tokens\": ");
+            try std.fmt.format(json.writer(allocator), "{d}", .{result.total_tokens});
+            try json.appendSlice(allocator, ",\n      \"evaluation_time_ms\": ");
+            try std.fmt.format(json.writer(allocator), "{d}", .{result.evaluation_time_ms});
+            try json.appendSlice(allocator, "\n    }");
         }
 
-        try json.appendSlice("\n  }\n}");
+        try json.appendSlice(allocator, "\n  }\n}");
 
         try file.writeAll(json.items);
 
@@ -600,19 +601,24 @@ pub const PerplexityUtils = struct {
         const content = try file.readToEndAlloc(allocator, 10 * 1024 * 1024); // 10MB max
         defer allocator.free(content);
 
-        var lines = std.mem.split(u8, content, "\n");
-        var sequences = std.ArrayList([]u8).init(allocator);
-        defer sequences.deinit();
+        var lines = std.mem.splitScalar(u8, content, '\n');
+        var sequences: std.ArrayList([]const u8) = .empty;
+        errdefer {
+            for (sequences.items) |seq| allocator.free(seq);
+            sequences.deinit(allocator);
+        }
 
         while (lines.next()) |line| {
             const trimmed = std.mem.trim(u8, line, " \t\r\n");
             if (trimmed.len > 0) {
-                try sequences.append(try allocator.dupe(u8, trimmed));
+                const owned = try allocator.dupe(u8, trimmed);
+                errdefer allocator.free(owned);
+                try sequences.append(allocator, owned);
             }
         }
 
         return EvaluationDataset{
-            .sequences = try sequences.toOwnedSlice(),
+            .sequences = try sequences.toOwnedSlice(allocator),
             .labels = null,
             .metadata = null,
         };
@@ -626,7 +632,7 @@ pub const PerplexityUtils = struct {
         var sorted_perplexities = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer sorted_perplexities.deinit();
 
-        var perps = sorted_perplexities.allocator().dupe(f64, sequence_perplexities) catch return .{ .lower = 0, .upper = 0 };
+        const perps = sorted_perplexities.allocator().dupe(f64, sequence_perplexities) catch return .{ .lower = 0, .upper = 0 };
         std.sort.heap(f64, perps, {}, comptime std.sort.asc(f64));
 
         const alpha = 1.0 - confidence_level;

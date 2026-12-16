@@ -1,6 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
-const model_converter = @import("../src/tools/model_converter.zig");
+const model_converter = @import("zigllm").tools.model_converter;
 const ModelFormat = model_converter.ModelFormat;
 const ConversionConfig = model_converter.ConversionConfig;
 const ModelConverter = model_converter.ModelConverter;
@@ -342,8 +342,8 @@ test "Model data structure" {
             .quantization = try allocator.dupe(u8, "none"),
             .checksum = try allocator.dupe(u8, "abc"),
         },
-        .tensors = std.ArrayList(model_converter.TensorInfo).init(allocator),
-        .data = std.ArrayList(u8).init(allocator),
+        .tensors = .empty,
+        .data = .empty,
     };
 
     // Add test tensor
@@ -355,10 +355,10 @@ test "Model data structure" {
         .offset = 0,
         .quantized = false,
     };
-    try model_data.tensors.append(tensor_info);
+    try model_data.tensors.append(allocator, tensor_info);
 
     // Add test data
-    try model_data.data.appendSlice("test_data");
+    try model_data.data.appendSlice(allocator, "test_data");
 
     try testing.expect(model_data.tensors.items.len == 1);
     try testing.expect(model_data.data.items.len == 9);
@@ -369,8 +369,8 @@ test "Model data structure" {
     for (model_data.tensors.items) |tensor| {
         tensor.deinit(allocator);
     }
-    model_data.tensors.deinit();
-    model_data.data.deinit();
+    model_data.tensors.deinit(allocator);
+    model_data.data.deinit(allocator);
 }
 
 test "CLI argument parsing helpers" {

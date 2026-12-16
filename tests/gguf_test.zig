@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const testing = std.testing;
-const gguf = @import("../src/foundation/gguf_format.zig");
+const gguf = @import("zigllm").foundation.gguf_format;
 
 test "GGUF type size calculation" {
     try testing.expect(gguf.GGUFType.uint8.size() == 1);
@@ -37,9 +37,11 @@ test "GGML type properties" {
     try testing.expect(gguf.GGMLType.f32.typeSize() == 4);
     try testing.expect(gguf.GGMLType.f16.typeSize() == 2);
     try testing.expect(gguf.GGMLType.bf16.typeSize() == 2);
-    try testing.expect(gguf.GGMLType.q4_0.typeSize() == 20);
-    try testing.expect(gguf.GGMLType.q4_1.typeSize() == 24);
-    try testing.expect(gguf.GGMLType.q8_0.typeSize() == 36);
+    // Bytes per block, as in ggml's block_q4_0 / block_q4_1 / block_q8_0:
+    // an f16 scale (plus an f16 min for q4_1) followed by the packed weights.
+    try testing.expect(gguf.GGMLType.q4_0.typeSize() == 18);
+    try testing.expect(gguf.GGMLType.q4_1.typeSize() == 20);
+    try testing.expect(gguf.GGMLType.q8_0.typeSize() == 34);
 
     // Test string representation
     try testing.expectEqualStrings("f32", gguf.GGMLType.f32.toString());
@@ -74,7 +76,7 @@ test "GGUF tensor info calculations" {
     tensor_info.type = .q4_0;
     const size_q4_0 = tensor_info.sizeInBytes();
     const expected_blocks = (element_count + 31) / 32; // 32 elements per block
-    try testing.expect(size_q4_0 == expected_blocks * 20); // 20 bytes per Q4_0 block
+    try testing.expect(size_q4_0 == expected_blocks * 18); // 18 bytes per Q4_0 block
 }
 
 test "GGUF value formatting" {
@@ -82,19 +84,19 @@ test "GGUF value formatting" {
 
     // Test different value types
     const uint8_val = gguf.GGUFValue{ .uint8 = 42 };
-    const formatted_uint8 = try std.fmt.bufPrint(&buffer, "{}", .{uint8_val});
+    const formatted_uint8 = try std.fmt.bufPrint(&buffer, "{f}", .{uint8_val});
     try testing.expectEqualStrings("42", formatted_uint8);
 
     const float32_val = gguf.GGUFValue{ .float32 = 3.14159 };
-    const formatted_float = try std.fmt.bufPrint(&buffer, "{}", .{float32_val});
+    const formatted_float = try std.fmt.bufPrint(&buffer, "{f}", .{float32_val});
     try testing.expect(std.mem.indexOf(u8, formatted_float, "3.14159") != null);
 
     const bool_val = gguf.GGUFValue{ .bool = true };
-    const formatted_bool = try std.fmt.bufPrint(&buffer, "{}", .{bool_val});
+    const formatted_bool = try std.fmt.bufPrint(&buffer, "{f}", .{bool_val});
     try testing.expectEqualStrings("true", formatted_bool);
 
     const string_val = gguf.GGUFValue{ .string = "hello world" };
-    const formatted_string = try std.fmt.bufPrint(&buffer, "{}", .{string_val});
+    const formatted_string = try std.fmt.bufPrint(&buffer, "{f}", .{string_val});
     try testing.expectEqualStrings("\"hello world\"", formatted_string);
 }
 
@@ -169,37 +171,24 @@ test "GGUF file metadata access" {
 }
 
 test "f16 to f32 conversion" {
-    var arena = std.heap.ArenaAllocator.init(testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-
-    // Create a dummy loader for testing the conversion function
-    const dummy_file = std.io.null_writer.any();
-    var reader = gguf.GGUFReader.init(std.fs.File{ .handle = 0 }, allocator);
-    var gguf_file = gguf.GGUFFile.init(allocator);
-    defer gguf_file.deinit();
-
-    var loader = gguf.GGUFModelLoader{
-        .gguf = gguf_file,
-        .reader = reader,
-        .allocator = allocator,
-    };
+    // f16ToF32 is a pure function on GGUFModelLoader, so no loader is needed.
+    const f16ToF32 = gguf.GGUFModelLoader.f16ToF32;
 
     // Test common f16 values
     // 0.0
-    try testing.expectApproxEqAbs(@as(f32, 0.0), loader.f16ToF32(0x0000), 0.0001);
+    try testing.expectApproxEqAbs(@as(f32, 0.0), f16ToF32(0x0000), 0.0001);
 
     // 1.0 in f16: sign=0, exp=15, mantissa=0 -> 0x3C00
-    try testing.expectApproxEqAbs(@as(f32, 1.0), loader.f16ToF32(0x3C00), 0.0001);
+    try testing.expectApproxEqAbs(@as(f32, 1.0), f16ToF32(0x3C00), 0.0001);
 
     // -1.0 in f16: sign=1, exp=15, mantissa=0 -> 0xBC00
-    try testing.expectApproxEqAbs(@as(f32, -1.0), loader.f16ToF32(0xBC00), 0.0001);
+    try testing.expectApproxEqAbs(@as(f32, -1.0), f16ToF32(0xBC00), 0.0001);
 
     // 2.0 in f16: sign=0, exp=16, mantissa=0 -> 0x4000
-    try testing.expectApproxEqAbs(@as(f32, 2.0), loader.f16ToF32(0x4000), 0.0001);
+    try testing.expectApproxEqAbs(@as(f32, 2.0), f16ToF32(0x4000), 0.0001);
 
     // 0.5 in f16: sign=0, exp=14, mantissa=0 -> 0x3800
-    try testing.expectApproxEqAbs(@as(f32, 0.5), loader.f16ToF32(0x3800), 0.0001);
+    try testing.expectApproxEqAbs(@as(f32, 0.5), f16ToF32(0x3800), 0.0001);
 }
 
 test "GGUF array handling" {
@@ -216,7 +205,7 @@ test "GGUF array handling" {
     uint32_slice[3] = 40;
     uint32_slice[4] = 50;
 
-    var test_array = gguf.GGUFArray{
+    const test_array = gguf.GGUFArray{
         .type = .uint32,
         .len = 5,
         .data = array_data,
@@ -235,7 +224,7 @@ test "GGUF array handling" {
     // Test formatting
     const array_value = gguf.GGUFValue{ .array = test_array };
     var buffer: [64]u8 = undefined;
-    const formatted = try std.fmt.bufPrint(&buffer, "{}", .{array_value});
+    const formatted = try std.fmt.bufPrint(&buffer, "{f}", .{array_value});
     try testing.expectEqualStrings("[5 items]", formatted);
 }
 
@@ -385,7 +374,7 @@ test "tensor size calculations edge cases" {
 
     const size = large_tensor.sizeInBytes();
     const expected_blocks = (elements + 31) / 32; // Round up to nearest block
-    const expected_size = expected_blocks * 20; // 20 bytes per Q4_0 block
+    const expected_size = expected_blocks * 18; // 18 bytes per Q4_0 block
     try testing.expect(size == expected_size);
 }
 
@@ -396,7 +385,7 @@ test "memory management and cleanup" {
 
     // Test that GGUF values clean up properly
     var string_value = gguf.GGUFValue{ .string = try allocator.dupe(u8, "test string") };
-    var array_data = try allocator.alloc(u8, 100);
+    const array_data = try allocator.alloc(u8, 100);
     var array_value = gguf.GGUFValue{
         .array = gguf.GGUFArray{
             .type = .uint8,
@@ -412,4 +401,81 @@ test "memory management and cleanup" {
     // Primitive types should be no-op for cleanup
     var int_value = gguf.GGUFValue{ .uint32 = 42 };
     int_value.deinit(allocator); // Should be safe
-};
+}
+
+test "parse an in-memory GGUF file and dequantize a Q8_0 tensor" {
+    const allocator = testing.allocator;
+
+    // Build a minimal GGUF v3 file: 2 metadata entries and 1 tensor.
+    var buf: std.Io.Writer.Allocating = .init(allocator);
+    defer buf.deinit();
+    const w = &buf.writer;
+    try w.writeInt(u32, gguf.GGUF_MAGIC, .little);
+    try w.writeInt(u32, gguf.GGUF_VERSION, .little);
+    try w.writeInt(u64, 1, .little); // tensor count
+    try w.writeInt(u64, 2, .little); // metadata count
+
+    const arch_key = "general.architecture";
+    try w.writeInt(u64, arch_key.len, .little);
+    try w.writeAll(arch_key);
+    try w.writeInt(u32, @intFromEnum(gguf.GGUFType.string), .little);
+    try w.writeInt(u64, 5, .little);
+    try w.writeAll("llama");
+
+    const tokens_key = "tokenizer.ggml.tokens";
+    try w.writeInt(u64, tokens_key.len, .little);
+    try w.writeAll(tokens_key);
+    try w.writeInt(u32, @intFromEnum(gguf.GGUFType.array), .little);
+    try w.writeInt(u32, @intFromEnum(gguf.GGUFType.string), .little);
+    try w.writeInt(u64, 2, .little);
+    for ([_][]const u8{ "<s>", "hi" }) |tok| {
+        try w.writeInt(u64, tok.len, .little);
+        try w.writeAll(tok);
+    }
+
+    const tensor_name = "w";
+    try w.writeInt(u64, tensor_name.len, .little);
+    try w.writeAll(tensor_name);
+    try w.writeInt(u32, 1, .little); // n_dims
+    try w.writeInt(u64, 32, .little); // one Q8_0 block
+    try w.writeInt(u32, @intFromEnum(gguf.GGMLType.q8_0), .little);
+    try w.writeInt(u64, 0, .little); // offset into the data section
+
+    const header_len = buf.written().len;
+    const data_start = std.mem.alignForward(usize, header_len, 32);
+    try w.splatByteAll(0, data_start - header_len);
+    // Q8_0 block: f16 scale 0.5, then q = -16..15
+    try w.writeInt(u16, @bitCast(@as(f16, 0.5)), .little);
+    for (0..32) |i| try w.writeByte(@bitCast(@as(i8, @intCast(@as(i32, @intCast(i)) - 16))));
+
+    const bytes = buf.written();
+    var reader: std.Io.Reader = .fixed(bytes);
+    var parser = gguf.GGUFReader.init(undefined, allocator);
+    var file = try parser.parse(&reader);
+    defer file.deinit();
+
+    try testing.expectEqual(@as(u64, 1), file.header.tensor_count);
+    try testing.expectEqualStrings("llama", file.getMetadataString("general.architecture").?);
+    const tokens = file.getMetadata("tokenizer.ggml.tokens").?.array;
+    try testing.expectEqual(gguf.GGUFType.string, tokens.type);
+    try testing.expectEqual(@as(u64, 2), tokens.len);
+    try testing.expectEqual(@as(u64, data_start), file.data_offset);
+
+    const info = file.getTensor("w").?;
+    try testing.expectEqual(gguf.GGMLType.q8_0, info.type);
+    try testing.expectEqual(@as(u64, 34), info.sizeInBytes());
+
+    var out: [32]f32 = undefined;
+    const start: usize = @intCast(file.data_offset + info.offset);
+    try gguf.GGUFModelLoader.dequantizeTensor(.q8_0, bytes[start..][0..34], &out);
+    try testing.expectApproxEqAbs(@as(f32, -8.0), out[0], 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 0.0), out[16], 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 7.5), out[31], 1e-6);
+
+    // The summary printers format GGUFValue with {f}
+    var summary: std.Io.Writer.Allocating = .init(allocator);
+    defer summary.deinit();
+    try file.printSummary(&summary.writer);
+    try file.printDetailedMetadata(&summary.writer);
+    try testing.expect(std.mem.indexOf(u8, summary.written(), "general.architecture: \"llama\"") != null);
+}

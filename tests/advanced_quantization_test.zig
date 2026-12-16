@@ -1,9 +1,16 @@
 const std = @import("std");
 const testing = std.testing;
-const foundation = @import("../src/foundation/tensor.zig");
-const k_quant = @import("../src/linear_algebra/k_quantization.zig");
-const iq_quant = @import("../src/linear_algebra/iq_quantization.zig");
+const foundation = @import("zigllm").foundation.tensor;
+const k_quant = @import("zigllm").linear_algebra.k_quantization;
+const iq_quant = @import("zigllm").linear_algebra.iq_quantization;
 const Tensor = foundation.Tensor;
+
+/// Build a tensor that owns a copy of `data` with the given shape.
+fn tensorFromSlice(allocator: std.mem.Allocator, data: []const f32, shape: []const usize) !Tensor(f32) {
+    const tensor = try Tensor(f32).init(allocator, shape);
+    @memcpy(tensor.data, data);
+    return tensor;
+}
 
 test "K-quantization Q4_K basic functionality" {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
@@ -19,7 +26,9 @@ test "K-quantization Q4_K basic functionality" {
         data[i] = (@as(f32, @floatFromInt(i)) - 128) / 128.0;
     }
 
-    const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{256} };
+    var tensor = try tensorFromSlice(allocator, data, &[_]usize{256});
+
+    defer tensor.deinit();
 
     // Test Q4_K quantization
     var quantizer = k_quant.KQuantizer.init(allocator, .Q4_K);
@@ -31,8 +40,8 @@ test "K-quantization Q4_K basic functionality" {
     try testing.expect(quantized.len == expected_size);
 
     // Test dequantization
-    const dequantized = try quantizer.dequantize(quantized, tensor.shape);
-    defer dequantized.deinit(allocator);
+    var dequantized = try quantizer.dequantize(quantized, tensor.shape);
+    defer dequantized.deinit();
 
     // Verify shape preservation
     try testing.expect(dequantized.shape.len == tensor.shape.len);
@@ -43,8 +52,8 @@ test "K-quantization Q4_K basic functionality" {
     for (0..256) |i| {
         const original = tensor.data[i];
         const recovered = dequantized.data[i];
-        const error = @abs(original - recovered);
-        total_error += error;
+        const abs_err = @abs(original - recovered);
+        total_error += abs_err;
     }
 
     const avg_error = total_error / 256.0;
@@ -64,7 +73,9 @@ test "K-quantization Q5_K improved precision" {
         data[i] = std.math.sin(@as(f32, @floatFromInt(i)) * 0.1) * 0.5;
     }
 
-    const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{256} };
+    var tensor = try tensorFromSlice(allocator, data, &[_]usize{256});
+
+    defer tensor.deinit();
 
     var quantizer = k_quant.KQuantizer.init(allocator, .Q5_K);
     const quantized = try quantizer.quantize(tensor);
@@ -73,14 +84,14 @@ test "K-quantization Q5_K improved precision" {
     // Test size
     try testing.expect(quantized.len == k_quant.BlockQ5K.size());
 
-    const dequantized = try quantizer.dequantize(quantized, tensor.shape);
-    defer dequantized.deinit(allocator);
+    var dequantized = try quantizer.dequantize(quantized, tensor.shape);
+    defer dequantized.deinit();
 
     // Q5_K should have better precision than Q4_K
     var total_error: f32 = 0;
     for (0..256) |i| {
-        const error = @abs(tensor.data[i] - dequantized.data[i]);
-        total_error += error;
+        const abs_err = @abs(tensor.data[i] - dequantized.data[i]);
+        total_error += abs_err;
     }
 
     const avg_error = total_error / 256.0;
@@ -101,7 +112,9 @@ test "K-quantization Q6_K highest precision" {
         data[i] = std.math.sin(t * 6.28) * 0.8 + std.math.cos(t * 12.56) * 0.2;
     }
 
-    const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{256} };
+    var tensor = try tensorFromSlice(allocator, data, &[_]usize{256});
+
+    defer tensor.deinit();
 
     var quantizer = k_quant.KQuantizer.init(allocator, .Q6_K);
     const quantized = try quantizer.quantize(tensor);
@@ -109,14 +122,14 @@ test "K-quantization Q6_K highest precision" {
 
     try testing.expect(quantized.len == k_quant.BlockQ6K.size());
 
-    const dequantized = try quantizer.dequantize(quantized, tensor.shape);
-    defer dequantized.deinit(allocator);
+    var dequantized = try quantizer.dequantize(quantized, tensor.shape);
+    defer dequantized.deinit();
 
     // Q6_K should have the best precision
     var total_error: f32 = 0;
     for (0..256) |i| {
-        const error = @abs(tensor.data[i] - dequantized.data[i]);
-        total_error += error;
+        const abs_err = @abs(tensor.data[i] - dequantized.data[i]);
+        total_error += abs_err;
     }
 
     const avg_error = total_error / 256.0;
@@ -165,7 +178,9 @@ test "Importance quantization IQ1_S extreme compression" {
         }
     }
 
-    const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{256} };
+    var tensor = try tensorFromSlice(allocator, data, &[_]usize{256});
+
+    defer tensor.deinit();
 
     var quantizer = iq_quant.IQuantizer.init(allocator, .IQ1_S);
     const quantized = try quantizer.quantize(tensor);
@@ -174,8 +189,8 @@ test "Importance quantization IQ1_S extreme compression" {
     // Verify quantization succeeded
     try testing.expect(quantized.len == iq_quant.BlockIQ1S.size());
 
-    const dequantized = try quantizer.dequantize(quantized, tensor.shape);
-    defer dequantized.deinit(allocator);
+    var dequantized = try quantizer.dequantize(quantized, tensor.shape);
+    defer dequantized.deinit();
 
     // Check that important weights are better preserved
     var important_error: f32 = 0;
@@ -184,12 +199,12 @@ test "Importance quantization IQ1_S extreme compression" {
     var unimportant_count: u32 = 0;
 
     for (0..256) |i| {
-        const error = @abs(tensor.data[i] - dequantized.data[i]);
+        const abs_err = @abs(tensor.data[i] - dequantized.data[i]);
         if (i % 10 == 0) {
-            important_error += error;
+            important_error += abs_err;
             important_count += 1;
         } else {
-            unimportant_error += error;
+            unimportant_error += abs_err;
             unimportant_count += 1;
         }
     }
@@ -216,7 +231,9 @@ test "Importance quantization IQ2_XS adaptive precision" {
         data[i] = importance_factor * std.math.sin(@as(f32, @floatFromInt(i)) * 0.1);
     }
 
-    const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{256} };
+    var tensor = try tensorFromSlice(allocator, data, &[_]usize{256});
+
+    defer tensor.deinit();
 
     var quantizer = iq_quant.IQuantizer.init(allocator, .IQ2_XS);
     const quantized = try quantizer.quantize(tensor);
@@ -224,22 +241,32 @@ test "Importance quantization IQ2_XS adaptive precision" {
 
     try testing.expect(quantized.len == iq_quant.BlockIQ2XS.size());
 
-    const dequantized = try quantizer.dequantize(quantized, tensor.shape);
-    defer dequantized.deinit(allocator);
+    var dequantized = try quantizer.dequantize(quantized, tensor.shape);
+    defer dequantized.deinit();
 
-    // Check adaptive precision: later elements (more important) should be better preserved
+    // Check adaptive precision: later elements (larger, more important) should be
+    // preserved at least as well *relative to their size* as earlier ones.
+    //
+    // The late half of this signal is about 3x larger than the early half, so
+    // any 2-bit quantizer has a larger absolute error there; comparing absolute
+    // errors would test the input, not the quantizer. Normalising each half's
+    // error by its mean magnitude compares the precision the quantizer gives.
     var early_error: f32 = 0;
     var late_error: f32 = 0;
+    var early_magnitude: f32 = 0;
+    var late_magnitude: f32 = 0;
 
     for (0..128) |i| {
         early_error += @abs(tensor.data[i] - dequantized.data[i]);
+        early_magnitude += @abs(tensor.data[i]);
     }
     for (128..256) |i| {
         late_error += @abs(tensor.data[i] - dequantized.data[i]);
+        late_magnitude += @abs(tensor.data[i]);
     }
 
-    // Later elements should generally have better preservation
-    try testing.expect((late_error / 128.0) <= (early_error / 128.0) * 2.0);
+    // Later elements should generally have better (relative) preservation
+    try testing.expect((late_error / late_magnitude) <= (early_error / early_magnitude) * 2.0);
 }
 
 test "Importance quantization IQ4_NL non-linear precision" {
@@ -265,7 +292,9 @@ test "Importance quantization IQ4_NL non-linear precision" {
         data[i] += noise;
     }
 
-    const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{256} };
+    var tensor = try tensorFromSlice(allocator, data, &[_]usize{256});
+
+    defer tensor.deinit();
 
     var quantizer = iq_quant.IQuantizer.init(allocator, .IQ4_NL);
     const quantized = try quantizer.quantize(tensor);
@@ -273,8 +302,8 @@ test "Importance quantization IQ4_NL non-linear precision" {
 
     try testing.expect(quantized.len == iq_quant.BlockIQ4NL.size());
 
-    const dequantized = try quantizer.dequantize(quantized, tensor.shape);
-    defer dequantized.deinit(allocator);
+    var dequantized = try quantizer.dequantize(quantized, tensor.shape);
+    defer dequantized.deinit();
 
     // Check that clustering preserves cluster structure
     var cluster3_error: f32 = 0; // Most important cluster
@@ -302,7 +331,7 @@ test "IQ compression ratios exceed K-quantization" {
 
     // IQ2 should compress better than Q4_K at similar quality
     try testing.expect(iq_quant.IQuantizer.getCompressionRatio(.IQ2_XS) >
-                      k_quant.KQuantizer.getCompressionRatio(.Q4_K));
+        k_quant.KQuantizer.getCompressionRatio(.Q4_K));
 }
 
 test "IQ quality retention with extreme compression" {
@@ -313,9 +342,9 @@ test "IQ quality retention with extreme compression" {
 
     // IQ4_NL should provide the best quality among IQ formats
     try testing.expect(iq_quant.IQuantizer.getQualityRetention(.IQ4_NL) >
-                      iq_quant.IQuantizer.getQualityRetention(.IQ2_XS));
+        iq_quant.IQuantizer.getQualityRetention(.IQ2_XS));
     try testing.expect(iq_quant.IQuantizer.getQualityRetention(.IQ2_XS) >
-                      iq_quant.IQuantizer.getQualityRetention(.IQ1_S));
+        iq_quant.IQuantizer.getQualityRetention(.IQ1_S));
 }
 
 test "Multi-block quantization consistency" {
@@ -331,7 +360,9 @@ test "Multi-block quantization consistency" {
         data[i] = std.math.sin(@as(f32, @floatFromInt(i)) * 0.02);
     }
 
-    const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{512} };
+    var tensor = try tensorFromSlice(allocator, data, &[_]usize{512});
+
+    defer tensor.deinit();
 
     // Test both K-quantization and IQ with multiple blocks
     var k_quantizer = k_quant.KQuantizer.init(allocator, .Q4_K);
@@ -340,8 +371,8 @@ test "Multi-block quantization consistency" {
 
     try testing.expect(k_quantized.len == 2 * k_quant.BlockQ4K.size());
 
-    const k_dequantized = try k_quantizer.dequantize(k_quantized, tensor.shape);
-    defer k_dequantized.deinit(allocator);
+    var k_dequantized = try k_quantizer.dequantize(k_quantized, tensor.shape);
+    defer k_dequantized.deinit();
 
     // Verify shape and reasonable accuracy across blocks
     try testing.expect(k_dequantized.data.len == 512);
@@ -370,18 +401,18 @@ test "Quantization memory safety" {
             data[i] = @as(f32, @floatFromInt(i % 10)) / 10.0;
         }
 
-        const tensor = Tensor(f32){ .data = data, .shape = &[_]usize{size} };
+        var tensor = try tensorFromSlice(allocator, data, &[_]usize{size});
+
+        defer tensor.deinit();
 
         // Test doesn't crash with various sizes
         var quantizer = k_quant.KQuantizer.init(allocator, .Q4_K);
-        const quantized = quantizer.quantize(tensor) catch |err| switch (err) {
-            error.OutOfMemory => return err,
-            else => continue, // Other errors are acceptable for edge cases
-        };
+        // quantize() can only fail with OutOfMemory, which is a real failure here.
+        const quantized = try quantizer.quantize(tensor);
         defer allocator.free(quantized);
 
-        const dequantized = quantizer.dequantize(quantized, tensor.shape) catch continue;
-        defer dequantized.deinit(allocator);
+        var dequantized = quantizer.dequantize(quantized, tensor.shape) catch continue;
+        defer dequantized.deinit();
 
         // Should preserve shape
         try testing.expect(dequantized.shape[0] == size);

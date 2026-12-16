@@ -273,7 +273,7 @@ pub const StreamingGenerator = struct {
             .tokenizer = tokenizer,
             .config = config,
             .allocator = allocator,
-            .buffer = TokenBuffer.init(allocator),
+            .buffer = try TokenBuffer.init(allocator),
             .generation_thread = null,
             .status = StreamStatus.init(),
             .is_streaming = false,
@@ -302,16 +302,13 @@ pub const StreamingGenerator = struct {
         self.status = StreamStatus.init();
 
         // Start generation in separate thread
-        const GenerationContext = struct {
-            streaming_gen: *StreamingGenerator,
-            prompt: []const u8,
-        };
-
         const context = try self.allocator.create(GenerationContext);
         context.* = GenerationContext{
             .streaming_gen = self,
             .prompt = prompt,
         };
+
+        errdefer self.allocator.destroy(context);
 
         self.generation_thread = try Thread.spawn(.{}, generateInBackground, .{context});
     }
@@ -337,13 +334,7 @@ pub const StreamingGenerator = struct {
     }
 
     /// Stream with callback function
-    pub fn streamWithCallback(
-        self: *StreamingGenerator,
-        prompt: []const u8,
-        callback: StreamCallback,
-        error_callback: ?ErrorCallback,
-        user_data: ?*anyopaque
-    ) !void {
+    pub fn streamWithCallback(self: *StreamingGenerator, prompt: []const u8, callback: StreamCallback, error_callback: ?ErrorCallback, user_data: ?*anyopaque) !void {
         try self.startStreaming(prompt);
 
         while (self.is_streaming) {
@@ -357,7 +348,7 @@ pub const StreamingGenerator = struct {
                         const last_char = text[text.len - 1];
                         if (last_char == '.' or last_char == '!' or last_char == '?') {
                             // Natural break point for better UX
-                            std.time.sleep(10_000_000); // 10ms pause
+                            std.Thread.sleep(10_000_000); // 10ms pause
                         }
                     }
                 }
@@ -376,25 +367,25 @@ pub const StreamingGenerator = struct {
     pub fn collectAll(self: *StreamingGenerator, prompt: []const u8) ![]TokenChunk {
         try self.startStreaming(prompt);
 
-        var chunks = ArrayList(TokenChunk).init(self.allocator);
+        var chunks: ArrayList(TokenChunk) = .empty;
         errdefer {
             for (chunks.items) |chunk| {
                 if (chunk.text) |text| {
                     self.allocator.free(text);
                 }
             }
-            chunks.deinit();
+            chunks.deinit(self.allocator);
         }
 
         while (self.is_streaming) {
             if (self.nextChunk()) |chunk| {
-                try chunks.append(chunk);
+                try chunks.append(self.allocator, chunk);
             } else if (self.status.stop_reason != null) {
                 break;
             }
         }
 
-        return try chunks.toOwnedSlice();
+        return try chunks.toOwnedSlice(self.allocator);
     }
 
     /// Get current stream status
@@ -402,16 +393,20 @@ pub const StreamingGenerator = struct {
         return self.status;
     }
 
+    /// State handed to the background generation thread (owned by the thread).
+    const GenerationContext = struct {
+        streaming_gen: *StreamingGenerator,
+        prompt: []const u8,
+    };
+
     /// Background generation function
-    fn generateInBackground(context: *anyopaque) void {
-        const ctx = @as(*@TypeOf(@as(*StreamingGenerator, @ptrCast(@alignCast(context)))).*, @ptrCast(@alignCast(context)));
+    fn generateInBackground(ctx: *GenerationContext) void {
         const streaming_gen = ctx.streaming_gen;
         defer streaming_gen.allocator.destroy(ctx);
 
         // Generate tokens one by one using the base generator
-        streaming_gen.generateStreamingTokens(ctx.prompt) catch |err| {
+        streaming_gen.generateStreamingTokens(ctx.prompt) catch {
             // Handle error - in a full implementation, this would use error callback
-            _ = err;
             streaming_gen.status.finish(.Error);
         };
 
@@ -438,19 +433,13 @@ pub const StreamingGenerator = struct {
             // Decode individual token to text
             const token_text = self.decodeToken(token_id) catch null;
 
-            const chunk = TokenChunk.init(
-                token_id,
-                token_text,
-                log_prob,
-                cumulative_log_prob,
-                @as(u32, @intCast(i))
-            );
+            const chunk = TokenChunk.init(token_id, token_text, log_prob, cumulative_log_prob, @as(u32, @intCast(i)));
 
             try self.buffer.push(chunk);
             self.status.update(1);
 
             // Simulate realistic timing
-            std.time.sleep(50_000_000); // 50ms between tokens
+            std.Thread.sleep(50_000_000); // 50ms between tokens
         }
 
         self.status.finish(result.stop_reason);

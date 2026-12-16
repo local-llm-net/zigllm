@@ -132,13 +132,26 @@ pub const Vocabulary = struct {
         // Create token piece
         const token_piece = TokenPiece.init(owned_piece, score, id, is_special);
 
-        // Ensure vector is large enough
+        // Ensure vector is large enough. IDs may be added out of order, so any
+        // slots skipped over are filled with an empty placeholder piece (which
+        // owns no memory) rather than left undefined.
         if (id >= self.id_to_piece.items.len) {
+            const old_len = self.id_to_piece.items.len;
             try self.id_to_piece.resize(self.allocator, id + 1);
+            for (self.id_to_piece.items[old_len..]) |*slot| {
+                slot.* = TokenPiece.init(&.{}, 0.0, 0, false);
+            }
         }
 
-        // Add to both maps
+        // Add to both maps, replacing any token previously stored under this ID
         try self.piece_to_id.put(owned_piece, id);
+        const previous = self.id_to_piece.items[id];
+        if (previous.piece.len > 0) {
+            if (self.piece_to_id.get(previous.piece)) |prev_id| {
+                if (prev_id == id and !std.mem.eql(u8, previous.piece, owned_piece)) _ = self.piece_to_id.remove(previous.piece);
+            }
+            self.allocator.free(previous.piece);
+        }
         self.id_to_piece.items[id] = token_piece;
     }
 
@@ -150,7 +163,9 @@ pub const Vocabulary = struct {
     /// Get token piece from ID
     pub fn getTokenPiece(self: Vocabulary, id: TokenId) ?TokenPiece {
         if (id >= self.id_to_piece.items.len) return null;
-        return self.id_to_piece.items[id];
+        const piece = self.id_to_piece.items[id];
+        if (piece.piece.len == 0) return null; // unused placeholder slot
+        return piece;
     }
 
     /// Check if token exists in vocabulary
@@ -395,7 +410,7 @@ pub const BPETokenizer = struct {
         return BPETokenizer{
             .vocabulary = try Vocabulary.init(allocator, vocab_size),
             .allocator = allocator,
-            .merges = ArrayList(MergePair).init(allocator),
+            .merges = .empty,
             .merge_ranks = HashMap([]const u8, u32, StringContext, std.hash_map.default_max_load_percentage).init(allocator),
         };
     }
@@ -414,7 +429,7 @@ pub const BPETokenizer = struct {
             self.allocator.free(merge.left);
             self.allocator.free(merge.right);
         }
-        self.merges.deinit();
+        self.merges.deinit(self.allocator);
 
         self.vocabulary.deinit();
     }
@@ -426,7 +441,7 @@ pub const BPETokenizer = struct {
         const owned_right = try self.allocator.dupe(u8, right);
         errdefer self.allocator.free(owned_right);
 
-        try self.merges.append(MergePair{
+        try self.merges.append(self.allocator, MergePair{
             .left = owned_left,
             .right = owned_right,
             .rank = rank,
@@ -447,39 +462,39 @@ pub const BPETokenizer = struct {
     /// 4. Look up each resulting symbol in vocabulary
     /// 5. Wrap with BOS and EOS tokens
     pub fn encode(self: *const BPETokenizer, text: []const u8) ![]TokenId {
-        var tokens = ArrayList(TokenId).init(self.allocator);
-        errdefer tokens.deinit();
+        var tokens: ArrayList(TokenId) = .empty;
+        errdefer tokens.deinit(self.allocator);
 
         // Add BOS
-        try tokens.append(SpecialTokens.BOS);
+        try tokens.append(self.allocator, SpecialTokens.BOS);
 
         if (text.len == 0) {
-            try tokens.append(SpecialTokens.EOS);
-            return try tokens.toOwnedSlice();
+            try tokens.append(self.allocator, SpecialTokens.EOS);
+            return try tokens.toOwnedSlice(self.allocator);
         }
 
         // Step 1: Prepare text — replace spaces with ▁ (SentencePiece style)
-        var prepared = ArrayList(u8).init(self.allocator);
-        defer prepared.deinit();
+        var prepared: ArrayList(u8) = .empty;
+        defer prepared.deinit(self.allocator);
 
         // Prepend ▁ for SentencePiece convention
-        try prepared.appendSlice("\xe2\x96\x81"); // ▁ in UTF-8
+        try prepared.appendSlice(self.allocator, "\xe2\x96\x81"); // ▁ in UTF-8
 
         for (text) |c| {
             if (c == ' ') {
-                try prepared.appendSlice("\xe2\x96\x81"); // ▁
+                try prepared.appendSlice(self.allocator, "\xe2\x96\x81"); // ▁
             } else {
-                try prepared.append(c);
+                try prepared.append(self.allocator, c);
             }
         }
 
         // Step 2: Split into initial UTF-8 characters
-        var symbols = ArrayList([]const u8).init(self.allocator);
+        var symbols: ArrayList([]const u8) = .empty;
         defer {
             for (symbols.items) |sym| {
                 self.allocator.free(sym);
             }
-            symbols.deinit();
+            symbols.deinit(self.allocator);
         }
 
         var pos: usize = 0;
@@ -488,7 +503,7 @@ pub const BPETokenizer = struct {
             const char_len: usize = if (byte < 0x80) 1 else if (byte < 0xE0) 2 else if (byte < 0xF0) 3 else 4;
             const end = @min(pos + char_len, prepared.items.len);
             const sym = try self.allocator.dupe(u8, prepared.items[pos..end]);
-            try symbols.append(sym);
+            try symbols.append(self.allocator, sym);
             pos = end;
         }
 
@@ -530,16 +545,16 @@ pub const BPETokenizer = struct {
         // Step 4: Look up each symbol in vocabulary
         for (symbols.items) |sym| {
             if (self.vocabulary.getTokenId(sym)) |id| {
-                try tokens.append(id);
+                try tokens.append(self.allocator, id);
             } else {
-                try tokens.append(SpecialTokens.UNK);
+                try tokens.append(self.allocator, SpecialTokens.UNK);
             }
         }
 
         // Add EOS
-        try tokens.append(SpecialTokens.EOS);
+        try tokens.append(self.allocator, SpecialTokens.EOS);
 
-        return try tokens.toOwnedSlice();
+        return try tokens.toOwnedSlice(self.allocator);
     }
 
     /// Decode token IDs back to text
@@ -547,8 +562,8 @@ pub const BPETokenizer = struct {
     /// Converts token IDs → pieces via vocabulary lookup, concatenates,
     /// and replaces ▁ with spaces.
     pub fn decode(self: *const BPETokenizer, token_ids: []const TokenId) ![]u8 {
-        var result = ArrayList(u8).init(self.allocator);
-        errdefer result.deinit();
+        var result: ArrayList(u8) = .empty;
+        errdefer result.deinit(self.allocator);
 
         for (token_ids) |id| {
             // Skip BOS and EOS
@@ -557,18 +572,18 @@ pub const BPETokenizer = struct {
             }
 
             if (id == SpecialTokens.UNK) {
-                try result.appendSlice("<unk>");
+                try result.appendSlice(self.allocator, "<unk>");
                 continue;
             }
 
             if (self.vocabulary.getTokenPiece(id)) |piece| {
-                try result.appendSlice(piece.piece);
+                try result.appendSlice(self.allocator, piece.piece);
             }
         }
 
         // Replace ▁ (U+2581, UTF-8: E2 96 81) with space, strip leading space
-        var final = ArrayList(u8).init(self.allocator);
-        errdefer final.deinit();
+        var final: ArrayList(u8) = .empty;
+        errdefer final.deinit(self.allocator);
 
         var i: usize = 0;
         while (i < result.items.len) {
@@ -579,17 +594,17 @@ pub const BPETokenizer = struct {
             {
                 // Replace ▁ with space (skip leading)
                 if (final.items.len > 0) {
-                    try final.append(' ');
+                    try final.append(self.allocator, ' ');
                 }
                 i += 3;
             } else {
-                try final.append(result.items[i]);
+                try final.append(self.allocator, result.items[i]);
                 i += 1;
             }
         }
 
-        result.deinit();
-        return try final.toOwnedSlice();
+        result.deinit(self.allocator);
+        return try final.toOwnedSlice(self.allocator);
     }
 
     /// Load vocabulary and merges from GGUF metadata arrays
@@ -807,16 +822,16 @@ test "BPE tokenizer encode/decode round-trip" {
     try bpe.vocabulary.addToken("o", -10.0, 8, false);
 
     // Merge results
-    try bpe.vocabulary.addToken("\xe2\x96\x81h", -5.0, 9, false);    // ▁ + h
-    try bpe.vocabulary.addToken("ll", -5.0, 10, false);              // l + l
-    try bpe.vocabulary.addToken("llo", -4.0, 11, false);             // ll + o
-    try bpe.vocabulary.addToken("\xe2\x96\x81he", -3.0, 12, false);  // ▁h + e
+    try bpe.vocabulary.addToken("\xe2\x96\x81h", -5.0, 9, false); // ▁ + h
+    try bpe.vocabulary.addToken("ll", -5.0, 10, false); // l + l
+    try bpe.vocabulary.addToken("llo", -4.0, 11, false); // ll + o
+    try bpe.vocabulary.addToken("\xe2\x96\x81he", -3.0, 12, false); // ▁h + e
     try bpe.vocabulary.addToken("\xe2\x96\x81hello", -1.0, 13, false); // ▁he + llo
 
     // Add merges in priority order (lower rank = merge first)
     try bpe.addMerge("\xe2\x96\x81", "h", 0); // ▁ + h → ▁h
-    try bpe.addMerge("l", "l", 1);             // l + l → ll
-    try bpe.addMerge("ll", "o", 2);            // ll + o → llo
+    try bpe.addMerge("l", "l", 1); // l + l → ll
+    try bpe.addMerge("ll", "o", 2); // ll + o → llo
     try bpe.addMerge("\xe2\x96\x81h", "e", 3); // ▁h + e → ▁he
     try bpe.addMerge("\xe2\x96\x81he", "llo", 4); // ▁he + llo → ▁hello
 

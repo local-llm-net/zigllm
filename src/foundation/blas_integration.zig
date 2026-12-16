@@ -20,11 +20,11 @@ const threading = @import("threading.zig");
 
 // BLAS Library Types
 pub const BlasLibrary = enum {
-    generic,     // Pure Zig fallback implementation
-    openblas,    // OpenBLAS library
-    mkl,         // Intel Math Kernel Library
-    accelerate,  // Apple Accelerate Framework
-    atlas,       // ATLAS (Automatically Tuned Linear Algebra Software)
+    generic, // Pure Zig fallback implementation
+    openblas, // OpenBLAS library
+    mkl, // Intel Math Kernel Library
+    accelerate, // Apple Accelerate Framework
+    atlas, // ATLAS (Automatically Tuned Linear Algebra Software)
 
     pub fn toString(self: BlasLibrary) []const u8 {
         return switch (self) {
@@ -38,11 +38,11 @@ pub const BlasLibrary = enum {
 
     pub fn getExpectedPerformance(self: BlasLibrary) f32 {
         return switch (self) {
-            .generic => 1.0,      // Baseline
-            .openblas => 4.0,     // 4x faster than generic
-            .mkl => 6.0,          // 6x faster (Intel optimized)
-            .accelerate => 5.5,   // 5.5x faster (Apple optimized)
-            .atlas => 3.5,        // 3.5x faster
+            .generic => 1.0, // Baseline
+            .openblas => 4.0, // 4x faster than generic
+            .mkl => 6.0, // 6x faster (Intel optimized)
+            .accelerate => 5.5, // 5.5x faster (Apple optimized)
+            .atlas => 3.5, // 3.5x faster
         };
     }
 };
@@ -69,9 +69,9 @@ pub const BlasConfig = struct {
 
 // BLAS Operation Types
 pub const BlasOperation = enum {
-    no_transpose,    // No transpose: A
-    transpose,       // Transpose: A^T
-    conjugate,       // Conjugate transpose: A^H
+    no_transpose, // No transpose: A
+    transpose, // Transpose: A^T
+    conjugate, // Conjugate transpose: A^H
 
     pub fn toChar(self: BlasOperation) u8 {
         return switch (self) {
@@ -84,8 +84,8 @@ pub const BlasOperation = enum {
 
 // Matrix Layout
 pub const MatrixLayout = enum {
-    row_major,     // C-style row major
-    column_major,  // FORTRAN-style column major
+    row_major, // C-style row major
+    column_major, // FORTRAN-style column major
 
     pub fn leadingDimension(self: MatrixLayout, rows: u32, cols: u32) u32 {
         return switch (self) {
@@ -190,11 +190,11 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                var sum_vec = @splat(simd_width, @as(f32, 0.0));
+                var sum_vec: Vec = @splat(0.0);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
-                    const y_vec: Vec = y[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
+                    const y_vec: Vec = y[i .. i + simd_width][0..simd_width].*;
                     sum_vec += x_vec * y_vec;
                     i += simd_width;
                 }
@@ -226,14 +226,14 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                const alpha_vec = @splat(simd_width, alpha);
+                const alpha_vec: Vec = @splat(alpha);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
-                    const y_vec: Vec = y[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
+                    const y_vec: Vec = y[i .. i + simd_width][0..simd_width].*;
                     const result_vec = alpha_vec * x_vec + y_vec;
 
-                    @memcpy(y[i..i + simd_width], &@as([simd_width]f32, result_vec));
+                    @memcpy(y[i .. i + simd_width], &@as([simd_width]f32, result_vec));
                     i += simd_width;
                 }
             }
@@ -256,12 +256,12 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                const alpha_vec = @splat(simd_width, alpha);
+                const alpha_vec: Vec = @splat(alpha);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
                     const result_vec = alpha_vec * x_vec;
-                    @memcpy(x[i..i + simd_width], &@as([simd_width]f32, result_vec));
+                    @memcpy(x[i .. i + simd_width], &@as([simd_width]f32, result_vec));
                     i += simd_width;
                 }
             }
@@ -284,10 +284,10 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                var sum_vec = @splat(simd_width, @as(f32, 0.0));
+                var sum_vec: Vec = @splat(0.0);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
                     sum_vec += x_vec * x_vec;
                     i += simd_width;
                 }
@@ -492,7 +492,7 @@ pub const BlasManager = struct {
                 var openblas = try OpenBlas.init(allocator, config);
                 break :blk openblas.interface();
             },
-            .mkl, .accelerate, .atlas => {
+            .mkl, .accelerate, .atlas => blk: {
                 // For now, fall back to generic for unsupported libraries
                 std.log.warn("BLAS library {} not yet implemented, falling back to generic", .{config.library});
                 var generic_blas = try GenericBlas.init(allocator, config);
@@ -513,14 +513,14 @@ pub const BlasManager = struct {
     }
 
     // High-level tensor operations
-    pub fn matmul(self: *BlasManager, a: *const Tensor, b: *const Tensor, c: *Tensor) !void {
+    pub fn matmul(self: *BlasManager, a: *const Tensor(f32), b: *const Tensor(f32), c: *Tensor(f32)) !void {
         if (a.shape.len != 2 or b.shape.len != 2 or c.shape.len != 2) {
             return error.InvalidTensorDimensions;
         }
 
-        const m = a.shape[0];
-        const k = a.shape[1];
-        const n = b.shape[1];
+        const m: u32 = @intCast(a.shape[0]);
+        const k: u32 = @intCast(a.shape[1]);
+        const n: u32 = @intCast(b.shape[1]);
 
         if (k != b.shape[0] or c.shape[0] != m or c.shape[1] != n) {
             return error.IncompatibleTensorShapes;
@@ -529,29 +529,28 @@ pub const BlasManager = struct {
         var timer = try std.time.Timer.start();
         const start_time = timer.read();
 
-        self.blas.gemm(
-            .row_major,           // Layout
-            .no_transpose,        // A transpose
-            .no_transpose,        // B transpose
-            m, n, k,             // Dimensions
-            1.0,                 // Alpha
-            a.data, k,           // A matrix and leading dimension
-            b.data, n,           // B matrix and leading dimension
-            0.0,                 // Beta (overwrite C)
-            c.data, n            // C matrix and leading dimension
+        self.blas.gemm(.row_major, // Layout
+            .no_transpose, // A transpose
+            .no_transpose, // B transpose
+            m, n, k, // Dimensions
+            1.0, // Alpha
+            a.data, k, // A matrix and leading dimension
+            b.data, n, // B matrix and leading dimension
+            0.0, // Beta (overwrite C)
+            c.data, n // C matrix and leading dimension
         );
 
         const end_time = timer.read();
-        self.stats.recordOperation(.gemm, end_time - start_time, m * n * k);
+        self.stats.recordOperation(.gemm, end_time - start_time, @as(u64, m) * n * k);
     }
 
-    pub fn matvec(self: *BlasManager, a: *const Tensor, x: *const Tensor, y: *Tensor) !void {
+    pub fn matvec(self: *BlasManager, a: *const Tensor(f32), x: *const Tensor(f32), y: *Tensor(f32)) !void {
         if (a.shape.len != 2 or x.shape.len != 1 or y.shape.len != 1) {
             return error.InvalidTensorDimensions;
         }
 
-        const m = a.shape[0];
-        const n = a.shape[1];
+        const m: u32 = @intCast(a.shape[0]);
+        const n: u32 = @intCast(a.shape[1]);
 
         if (n != x.shape[0] or y.shape[0] != m) {
             return error.IncompatibleTensorShapes;
@@ -560,22 +559,21 @@ pub const BlasManager = struct {
         var timer = try std.time.Timer.start();
         const start_time = timer.read();
 
-        self.blas.gemv(
-            .row_major,           // Layout
-            .no_transpose,        // Transpose
-            m, n,                // Dimensions
-            1.0,                 // Alpha
-            a.data, n,           // A matrix and leading dimension
-            x.data,              // X vector
-            0.0,                 // Beta
-            y.data               // Y vector
+        self.blas.gemv(.row_major, // Layout
+            .no_transpose, // Transpose
+            m, n, // Dimensions
+            1.0, // Alpha
+            a.data, n, // A matrix and leading dimension
+            x.data, // X vector
+            0.0, // Beta
+            y.data // Y vector
         );
 
         const end_time = timer.read();
-        self.stats.recordOperation(.gemv, end_time - start_time, m * n);
+        self.stats.recordOperation(.gemv, end_time - start_time, @as(u64, m) * n);
     }
 
-    pub fn vectorScale(self: *BlasManager, alpha: f32, x: *Tensor) void {
+    pub fn vectorScale(self: *BlasManager, alpha: f32, x: *Tensor(f32)) void {
         var timer = std.time.Timer.start() catch return;
         const start_time = timer.read();
 
@@ -586,7 +584,7 @@ pub const BlasManager = struct {
         self.stats.recordOperation(.scal, end_time - start_time, n);
     }
 
-    pub fn vectorDot(self: *BlasManager, x: *const Tensor, y: *const Tensor) !f32 {
+    pub fn vectorDot(self: *BlasManager, x: *const Tensor(f32), y: *const Tensor(f32)) !f32 {
         if (x.shape.len != 1 or y.shape.len != 1 or x.shape[0] != y.shape[0]) {
             return error.IncompatibleTensorShapes;
         }
@@ -594,7 +592,7 @@ pub const BlasManager = struct {
         var timer = try std.time.Timer.start();
         const start_time = timer.read();
 
-        const n = x.shape[0];
+        const n: u32 = @intCast(x.shape[0]);
         const result = self.blas.dot(n, x.data, y.data);
 
         const end_time = timer.read();
@@ -603,7 +601,7 @@ pub const BlasManager = struct {
         return result;
     }
 
-    pub fn vectorNorm(self: *BlasManager, x: *const Tensor) !f32 {
+    pub fn vectorNorm(self: *BlasManager, x: *const Tensor(f32)) !f32 {
         if (x.shape.len != 1) {
             return error.InvalidTensorDimensions;
         }
@@ -611,7 +609,7 @@ pub const BlasManager = struct {
         var timer = try std.time.Timer.start();
         const start_time = timer.read();
 
-        const n = x.shape[0];
+        const n: u32 = @intCast(x.shape[0]);
         const result = self.blas.nrm2(n, x.data);
 
         const end_time = timer.read();
@@ -693,7 +691,7 @@ fn detectAvailableLibrary() BlasLibrary {
     const target_os = @import("builtin").target.os.tag;
 
     return switch (target_os) {
-        .macos, .ios => .accelerate,  // Prefer Accelerate on Apple platforms
+        .macos, .ios => .accelerate, // Prefer Accelerate on Apple platforms
         .linux, .windows => blk: {
             // Try to detect OpenBLAS or MKL
             if (detectOpenBlas()) {
@@ -723,7 +721,7 @@ fn detectMkl() bool {
 // Utility Functions
 pub const BlasUtils = struct {
     pub fn benchmarkLibraries(allocator: std.mem.Allocator, sizes: []const u32) !void {
-        std.debug.print("=== BLAS Library Benchmark ===\n");
+        std.debug.print("=== BLAS Library Benchmark ===\n", .{});
 
         const libraries = [_]BlasLibrary{ .generic, .openblas, .mkl, .accelerate };
 
@@ -741,7 +739,7 @@ pub const BlasUtils = struct {
 
                 if (!available) continue;
 
-                var config = BlasConfig{
+                const config = BlasConfig{
                     .library = lib,
                     .num_threads = 4,
                 };
@@ -750,11 +748,15 @@ pub const BlasUtils = struct {
                 defer manager.deinit();
 
                 // Create test matrices
-                var a = try Tensor.random(allocator, &[_]u32{ size, size });
+                var prng = std.Random.DefaultPrng.init(42);
+                const random = prng.random();
+                var a = try Tensor(f32).init(allocator, &[_]usize{ size, size });
                 defer a.deinit();
-                var b = try Tensor.random(allocator, &[_]u32{ size, size });
+                for (a.data) |*v| v.* = random.float(f32) * 2.0 - 1.0;
+                var b = try Tensor(f32).init(allocator, &[_]usize{ size, size });
                 defer b.deinit();
-                var c = try Tensor.zeros(allocator, &[_]u32{ size, size });
+                for (b.data) |*v| v.* = random.float(f32) * 2.0 - 1.0;
+                var c = try Tensor(f32).init(allocator, &[_]usize{ size, size });
                 defer c.deinit();
 
                 // Warm up
@@ -775,7 +777,7 @@ pub const BlasUtils = struct {
                 const flops = 2 * @as(u64, size) * size * size; // 2*n^3 for matrix multiplication
                 const gflops = @as(f64, @floatFromInt(flops)) / (avg_time_ms / 1000.0) / 1_000_000_000.0;
 
-                std.debug.print("  {s}: {:.2} ms, {:.2} GFLOPS\n", .{ lib.toString(), avg_time_ms, gflops });
+                std.debug.print("  {s}: {d:.2} ms, {d:.2} GFLOPS\n", .{ lib.toString(), avg_time_ms, gflops });
             }
         }
     }
@@ -785,36 +787,36 @@ pub const BlasUtils = struct {
         defer manager.deinit();
 
         // Test small matrices with known results
-        var a = try Tensor.zeros(allocator, &[_]u32{ 2, 2 });
+        var a = try Tensor(f32).init(allocator, &[_]usize{ 2, 2 });
         defer a.deinit();
-        var b = try Tensor.zeros(allocator, &[_]u32{ 2, 2 });
+        var b = try Tensor(f32).init(allocator, &[_]usize{ 2, 2 });
         defer b.deinit();
-        var c = try Tensor.zeros(allocator, &[_]u32{ 2, 2 });
+        var c = try Tensor(f32).init(allocator, &[_]usize{ 2, 2 });
         defer c.deinit();
 
         // Set up test matrices: A = [[1,2],[3,4]], B = [[2,0],[1,2]]
-        try a.set(&[_]u32{ 0, 0 }, 1.0);
-        try a.set(&[_]u32{ 0, 1 }, 2.0);
-        try a.set(&[_]u32{ 1, 0 }, 3.0);
-        try a.set(&[_]u32{ 1, 1 }, 4.0);
+        try a.set(&[_]usize{ 0, 0 }, 1.0);
+        try a.set(&[_]usize{ 0, 1 }, 2.0);
+        try a.set(&[_]usize{ 1, 0 }, 3.0);
+        try a.set(&[_]usize{ 1, 1 }, 4.0);
 
-        try b.set(&[_]u32{ 0, 0 }, 2.0);
-        try b.set(&[_]u32{ 0, 1 }, 0.0);
-        try b.set(&[_]u32{ 1, 0 }, 1.0);
-        try b.set(&[_]u32{ 1, 1 }, 2.0);
+        try b.set(&[_]usize{ 0, 0 }, 2.0);
+        try b.set(&[_]usize{ 0, 1 }, 0.0);
+        try b.set(&[_]usize{ 1, 0 }, 1.0);
+        try b.set(&[_]usize{ 1, 1 }, 2.0);
 
         try manager.matmul(&a, &b, &c);
 
         // Expected result: C = [[4,4],[10,8]]
-        const c00 = try c.get(&[_]u32{ 0, 0 });
-        const c01 = try c.get(&[_]u32{ 0, 1 });
-        const c10 = try c.get(&[_]u32{ 1, 0 });
-        const c11 = try c.get(&[_]u32{ 1, 1 });
+        const c00 = try c.get(&[_]usize{ 0, 0 });
+        const c01 = try c.get(&[_]usize{ 0, 1 });
+        const c10 = try c.get(&[_]usize{ 1, 0 });
+        const c11 = try c.get(&[_]usize{ 1, 1 });
 
         const tolerance = 1e-5;
         return (@abs(c00 - 4.0) < tolerance and
-                @abs(c01 - 4.0) < tolerance and
-                @abs(c10 - 10.0) < tolerance and
-                @abs(c11 - 8.0) < tolerance);
+            @abs(c01 - 4.0) < tolerance and
+            @abs(c10 - 10.0) < tolerance and
+            @abs(c11 - 8.0) < tolerance);
     }
 };

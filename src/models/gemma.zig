@@ -508,10 +508,7 @@ pub const GemmaModel = struct {
         for (input_ids, 0..) |token_id, i| {
             const embedding_offset = token_id * hidden_size;
             const hidden_offset = i * hidden_size;
-            @memcpy(
-                hidden_states.data[hidden_offset..hidden_offset + hidden_size],
-                self.embed_tokens.data[embedding_offset..embedding_offset + hidden_size]
-            );
+            @memcpy(hidden_states.data[hidden_offset .. hidden_offset + hidden_size], self.embed_tokens.data[embedding_offset .. embedding_offset + hidden_size]);
         }
 
         // Apply embedding scaling (Gemma specific)
@@ -940,10 +937,8 @@ pub fn calculateGemmaParameters(config: GemmaConfig) u64 {
 
     const norm_params = 2 * config.hidden_size; // 2 RMSNorm layers per decoder layer
 
-    const layer_params = config.num_hidden_layers * (
-        q_proj_params + k_proj_params + v_proj_params + o_proj_params +
-        gate_proj_params + up_proj_params + down_proj_params + norm_params
-    );
+    const layer_params = config.num_hidden_layers * (q_proj_params + k_proj_params + v_proj_params + o_proj_params +
+        gate_proj_params + up_proj_params + down_proj_params + norm_params);
 
     // Final norm
     const final_norm_params = config.hidden_size;

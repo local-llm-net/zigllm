@@ -31,10 +31,10 @@ const normalization = @import("../neural_primitives/normalization.zig");
 
 /// Attention mechanism types used in different transformer variants
 pub const AttentionType = enum {
-    SelfAttention,      // Attend to same sequence (encoder)
-    CrossAttention,     // Attend to different sequence (decoder)
-    CausalAttention,    // Masked self-attention (decoder, autoregressive)
-    SparseAttention,    // Sparse attention patterns
+    SelfAttention, // Attend to same sequence (encoder)
+    CrossAttention, // Attend to different sequence (decoder)
+    CausalAttention, // Masked self-attention (decoder, autoregressive)
+    SparseAttention, // Sparse attention patterns
 };
 
 /// Multi-Head Attention Layer

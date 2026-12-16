@@ -1,3 +1,13 @@
+//! OpenAI-compatible HTTP server (educational).
+//!
+//! Serves /health, /v1/models, /v1/chat/completions and /v1/completions over
+//! HTTP/1.1 using Zig 0.15's `std.http.Server`. Request handling is written
+//! against `std.http.Server.Request`, so it can be driven over a TCP
+//! connection or, in tests, over in-memory readers and writers.
+//!
+//! Text generation is not wired to a model yet: every generate* function
+//! returns a fixed demo response, and the CLI says so on startup.
+
 const std = @import("std");
 const http = std.http;
 const json = std.json;
@@ -13,30 +23,32 @@ const chat_templates = @import("../models/chat_templates.zig");
 /// HTTP server configuration
 pub const ServerConfig = struct {
     host: []const u8 = "127.0.0.1",
-    port: u16 = 8080,
-    max_connections: u32 = 100,
-    timeout_seconds: u32 = 30,
-    cors_enabled: bool = true,
-    api_key: ?[]const u8 = null,  // Optional API key authentication
-    max_tokens: u32 = 2048,       // Default max tokens per request
+    port: u16 = 8080, // 0 picks a free port
+    api_key: ?[]const u8 = null, // Optional API key authentication
+    max_concurrent_requests: u32 = 10, // Advisory: connections are served one at a time
+    request_timeout_ms: u32 = 30_000, // Advisory: not enforced yet
+    enable_cors: bool = true,
+    log_requests: bool = true,
+    max_tokens: u32 = 2048, // Default max tokens per request
     enable_streaming: bool = true, // Enable streaming responses
+    max_body_bytes: usize = 1024 * 1024,
 };
 
 /// OpenAI-compatible request structures
 pub const ChatCompletionRequest = struct {
     model: []const u8,
-    messages: []ChatMessage,
+    messages: []const ChatMessage,
     max_tokens: ?u32 = null,
     temperature: ?f32 = null,
     top_p: ?f32 = null,
     top_k: ?u32 = null,
     frequency_penalty: ?f32 = null,
     presence_penalty: ?f32 = null,
-    stop: ?[][]const u8 = null,
+    stop: ?[]const []const u8 = null,
     stream: ?bool = null,
     // ZigLlama extensions
     sampling_strategy: ?[]const u8 = null, // "mirostat", "typical", etc.
-    grammar: ?[]const u8 = null,          // JSON schema or regex pattern
+    grammar: ?[]const u8 = null, // JSON schema or regex pattern
     mirostat_tau: ?f32 = null,
     typical_mass: ?f32 = null,
 };
@@ -54,11 +66,18 @@ pub const CompletionRequest = struct {
     temperature: ?f32 = null,
     top_p: ?f32 = null,
     top_k: ?u32 = null,
-    stop: ?[][]const u8 = null,
+    stop: ?[]const []const u8 = null,
     stream: ?bool = null,
+    // llama.cpp-style sampling extensions
+    typical_p: ?f32 = null,
+    mirostat: ?u32 = null, // 0 = off, 1 = Mirostat v1, 2 = Mirostat v2
+    mirostat_tau: ?f32 = null,
+    mirostat_eta: ?f32 = null,
+    repetition_penalty: ?f32 = null,
     // ZigLlama extensions
     sampling_strategy: ?[]const u8 = null,
     grammar: ?[]const u8 = null,
+    grammar_type: ?[]const u8 = null, // "json_schema", "regex", ...
 };
 
 /// OpenAI-compatible response structures
@@ -67,7 +86,7 @@ pub const ChatCompletionResponse = struct {
     object: []const u8 = "chat.completion",
     created: u64,
     model: []const u8,
-    choices: []ChatChoice,
+    choices: []const ChatChoice,
     usage: TokenUsage,
 };
 
@@ -82,7 +101,7 @@ pub const CompletionResponse = struct {
     object: []const u8 = "text_completion",
     created: u64,
     model: []const u8,
-    choices: []CompletionChoice,
+    choices: []const CompletionChoice,
     usage: TokenUsage,
 };
 
@@ -103,7 +122,7 @@ pub const StreamChunk = struct {
     object: []const u8 = "chat.completion.chunk",
     created: u64,
     model: []const u8,
-    choices: []StreamChoice,
+    choices: []const StreamChoice,
 };
 
 pub const StreamChoice = struct {
@@ -118,7 +137,13 @@ pub const ModelInfo = struct {
     object: []const u8 = "model",
     created: u64,
     owned_by: []const u8,
-    permission: []ModelPermission = &[_]ModelPermission{},
+    permission: []const ModelPermission = &.{},
+};
+
+/// Response body of GET /v1/models
+pub const ModelListResponse = struct {
+    object: []const u8 = "list",
+    data: []const ModelInfo,
 };
 
 pub const ModelPermission = struct {
@@ -140,7 +165,7 @@ pub const ModelPermission = struct {
 pub const ZigLlamaServer = struct {
     allocator: Allocator,
     config: ServerConfig,
-    server: http.Server,
+    listener: ?std.net.Server,
     model: ?*models.LLaMAModel,
     tokenizer: ?*anyopaque, // Generic tokenizer interface
     request_counter: std.atomic.Value(u64),
@@ -148,11 +173,11 @@ pub const ZigLlamaServer = struct {
     default_template: chat_templates.TemplateType,
 
     const Self = @This();
+    const Request = http.Server.Request;
 
     pub fn init(allocator: Allocator, config: ServerConfig) !Self {
-        const server = http.Server.init(allocator, .{ .reuse_address = true });
-
         var template_manager = chat_templates.ChatTemplateManager.init(allocator);
+        errdefer template_manager.deinit();
 
         // Pre-load common templates
         try template_manager.loadTemplate(.Llama2);
@@ -163,7 +188,7 @@ pub const ZigLlamaServer = struct {
         return Self{
             .allocator = allocator,
             .config = config,
-            .server = server,
+            .listener = null,
             .model = null,
             .tokenizer = null,
             .request_counter = std.atomic.Value(u64).init(0),
@@ -174,7 +199,8 @@ pub const ZigLlamaServer = struct {
 
     pub fn deinit(self: *Self) void {
         self.template_manager.deinit();
-        self.server.deinit();
+        if (self.listener) |*l| l.deinit();
+        self.listener = null;
     }
 
     /// Load model for inference
@@ -189,198 +215,243 @@ pub const ZigLlamaServer = struct {
 
             // Load the detected template if not already loaded
             self.template_manager.loadTemplate(detected_template) catch |err| {
-                std.log.warn("Failed to load template {s}: {}", .{ detected_template.toString(), err });
+                std.log.warn("Failed to load template {s}: {t}", .{ detected_template.toString(), err });
             };
 
             std.log.info("Auto-detected chat template: {s} for model: {s}", .{ detected_template.toString(), name });
         }
     }
 
-    /// Start the HTTP server
-    pub fn start(self: *Self) !void {
+    /// Bind the listening socket. Returns the bound port (useful with port 0).
+    pub fn listen(self: *Self) !u16 {
         const address = try std.net.Address.resolveIp(self.config.host, self.config.port);
-        try self.server.listen(address);
+        self.listener = try address.listen(.{ .reuse_address = true });
+        return self.listener.?.listen_address.getPort();
+    }
 
-        std.log.info("🚀 ZigLlama HTTP server starting on {}:{}", .{ self.config.host, self.config.port });
-        std.log.info("📡 OpenAI-compatible API endpoints:");
-        std.log.info("   GET  /v1/models");
-        std.log.info("   POST /v1/chat/completions");
-        std.log.info("   POST /v1/completions");
-        std.log.info("   GET  /health");
+    /// Start the HTTP server and serve connections forever, one at a time.
+    pub fn start(self: *Self) !void {
+        const port = try self.listen();
+
+        std.log.info("🚀 ZigLlama HTTP server listening on {s}:{d}", .{ self.config.host, port });
+        std.log.info("📡 OpenAI-compatible API endpoints:", .{});
+        std.log.info("   GET  /v1/models", .{});
+        std.log.info("   POST /v1/chat/completions", .{});
+        std.log.info("   POST /v1/completions", .{});
+        std.log.info("   GET  /health", .{});
 
         while (true) {
-            var response = try self.server.accept(.{ .allocator = self.allocator });
-            defer response.deinit();
+            try self.acceptOne();
+        }
+    }
 
-            // Handle request in a separate function for clarity
-            self.handleRequest(&response) catch |err| {
-                std.log.err("Error handling request: {}", .{err});
-                self.sendErrorResponse(&response, 500, "Internal server error") catch {};
+    /// Accept one connection and serve requests on it until the client
+    /// closes it (HTTP/1.1 keep-alive).
+    pub fn acceptOne(self: *Self) !void {
+        const connection = try self.listener.?.accept();
+        defer connection.stream.close();
+
+        var recv_buffer: [8192]u8 = undefined;
+        var send_buffer: [8192]u8 = undefined;
+        var conn_reader = connection.stream.reader(&recv_buffer);
+        var conn_writer = connection.stream.writer(&send_buffer);
+        self.serveStream(conn_reader.interface(), &conn_writer.interface);
+    }
+
+    /// Serve HTTP requests read from `in`, writing responses to `out`, until
+    /// the stream ends or the client asks to close the connection.
+    pub fn serveStream(self: *Self, in: *std.Io.Reader, out: *std.Io.Writer) void {
+        var server = http.Server.init(in, out);
+        while (server.reader.state == .ready) {
+            var request = server.receiveHead() catch |err| switch (err) {
+                error.HttpConnectionClosing => return,
+                else => {
+                    std.log.err("closing http connection: {t}", .{err});
+                    return;
+                },
+            };
+            self.handleRequest(&request) catch |err| {
+                std.log.err("error handling {s}: {t}", .{ request.head.target, err });
+                // The response may already be partly written; give up on
+                // this connection rather than send a second response.
+                return;
             };
         }
     }
 
-    /// Handle incoming HTTP requests
-    fn handleRequest(self: *Self, response: *http.Server.Response) !void {
-        try response.wait();
+    /// Handle one parsed HTTP request
+    pub fn handleRequest(self: *Self, request: *Request) !void {
+        const path = request.head.target;
+        const method = request.head.method;
 
-        // CORS headers if enabled
-        if (self.config.cors_enabled) {
-            try response.headers.append("access-control-allow-origin", "*");
-            try response.headers.append("access-control-allow-methods", "GET, POST, OPTIONS");
-            try response.headers.append("access-control-allow-headers", "Content-Type, Authorization");
+        if (self.config.log_requests) {
+            std.log.info("{s} {s}", .{ @tagName(method), path });
         }
 
         // Handle OPTIONS preflight requests
-        if (std.mem.eql(u8, response.request.method, "OPTIONS")) {
-            try response.headers.append("content-length", "0");
-            try response.do();
-            return;
+        if (method == .OPTIONS) {
+            return self.respond(request, .no_content, "", null);
         }
 
         // API key authentication if configured
         if (self.config.api_key) |expected_key| {
-            const auth_header = response.request.headers.getFirstValue("authorization") orelse "";
+            const auth_header = findHeader(request, "authorization") orelse "";
             const bearer_prefix = "Bearer ";
 
             if (!std.mem.startsWith(u8, auth_header, bearer_prefix)) {
-                return self.sendErrorResponse(response, 401, "Missing or invalid authorization header");
+                return self.sendErrorResponse(request, .unauthorized, "Missing or invalid authorization header");
             }
 
             const provided_key = auth_header[bearer_prefix.len..];
             if (!std.mem.eql(u8, provided_key, expected_key)) {
-                return self.sendErrorResponse(response, 401, "Invalid API key");
+                return self.sendErrorResponse(request, .unauthorized, "Invalid API key");
             }
         }
 
         // Route requests
-        const path = response.request.target;
-        const method = response.request.method;
-
-        std.log.info("{s} {s}", .{ method, path });
-
-        if (std.mem.eql(u8, method, "GET")) {
+        if (method == .GET) {
             if (std.mem.eql(u8, path, "/health")) {
-                return try self.handleHealth(response);
+                return self.handleHealth(request);
             } else if (std.mem.eql(u8, path, "/v1/models")) {
-                return try self.handleModels(response);
+                return self.handleModels(request);
             }
-        } else if (std.mem.eql(u8, method, "POST")) {
+        } else if (method == .POST) {
             if (std.mem.eql(u8, path, "/v1/chat/completions")) {
-                return try self.handleChatCompletions(response);
+                return self.handleChatCompletions(request);
             } else if (std.mem.eql(u8, path, "/v1/completions")) {
-                return try self.handleCompletions(response);
+                return self.handleCompletions(request);
             }
         }
 
         // 404 for unknown endpoints
-        return self.sendErrorResponse(response, 404, "Endpoint not found");
+        return self.sendErrorResponse(request, .not_found, "Endpoint not found");
+    }
+
+    fn findHeader(request: *const Request, name: []const u8) ?[]const u8 {
+        var it = request.iterateHeaders();
+        while (it.next()) |header| {
+            if (std.ascii.eqlIgnoreCase(header.name, name)) return header.value;
+        }
+        return null;
+    }
+
+    const cors_headers = [_]http.Header{
+        .{ .name = "access-control-allow-origin", .value = "*" },
+        .{ .name = "access-control-allow-methods", .value = "GET, POST, OPTIONS" },
+        .{ .name = "access-control-allow-headers", .value = "Content-Type, Authorization" },
+    };
+
+    /// Send a complete response with optional content type and CORS headers.
+    fn respond(self: *Self, request: *Request, status: http.Status, body: []const u8, content_type: ?[]const u8) !void {
+        var headers: [cors_headers.len + 1]http.Header = undefined;
+        var n: usize = 0;
+        if (content_type) |ct| {
+            headers[n] = .{ .name = "content-type", .value = ct };
+            n += 1;
+        }
+        if (self.config.enable_cors) {
+            for (cors_headers) |h| {
+                headers[n] = h;
+                n += 1;
+            }
+        }
+        try request.respond(body, .{ .status = status, .extra_headers = headers[0..n] });
+    }
+
+    fn respondJson(self: *Self, request: *Request, value: anytype) !void {
+        const body = try std.json.Stringify.valueAlloc(self.allocator, value, .{ .emit_null_optional_fields = false });
+        defer self.allocator.free(body);
+        return self.respond(request, .ok, body, "application/json");
+    }
+
+    /// Read the request body (bounded by config.max_body_bytes)
+    fn readBody(self: *Self, request: *Request) ![]u8 {
+        var buffer: [4096]u8 = undefined;
+        const reader = try request.readerExpectContinue(&buffer);
+        return reader.allocRemaining(self.allocator, .limited(self.config.max_body_bytes)) catch |err| switch (err) {
+            error.ReadFailed => return request.server.reader.body_err orelse error.ReadFailed,
+            else => |e| return e,
+        };
     }
 
     /// Health check endpoint
-    fn handleHealth(self: *Self, response: *http.Server.Response) !void {
-        _ = self;
-
+    fn handleHealth(self: *Self, request: *Request) !void {
         const health_response =
             \\{"status":"healthy","service":"zigllama","version":"1.0.0"}
         ;
-
-        try response.headers.append("content-type", "application/json");
-        try response.headers.append("content-length", try std.fmt.allocPrint(self.allocator, "{d}", .{health_response.len}));
-        try response.do();
-        try response.writeAll(health_response);
-        try response.finish();
+        return self.respond(request, .ok, health_response, "application/json");
     }
 
     /// List available models endpoint
-    fn handleModels(self: *Self, response: *http.Server.Response) !void {
-        const models_list =
-            \\{"object":"list","data":[
-            \\{"id":"llama-7b","object":"model","created":1677610602,"owned_by":"zigllama"},
-            \\{"id":"llama-13b","object":"model","created":1677610602,"owned_by":"zigllama"},
-            \\{"id":"gpt2-124m","object":"model","created":1677610602,"owned_by":"zigllama"},
-            \\{"id":"mistral-7b","object":"model","created":1677610602,"owned_by":"zigllama"}
-            \\]}
-        ;
-
-        try response.headers.append("content-type", "application/json");
-        const content_length = try std.fmt.allocPrint(self.allocator, "{d}", .{models_list.len});
-        defer self.allocator.free(content_length);
-        try response.headers.append("content-length", content_length);
-        try response.do();
-        try response.writeAll(models_list);
-        try response.finish();
+    fn handleModels(self: *Self, request: *Request) !void {
+        const available = [_]ModelInfo{
+            .{ .id = "llama-7b", .created = 1677610602, .owned_by = "zigllama" },
+            .{ .id = "llama-13b", .created = 1677610602, .owned_by = "zigllama" },
+            .{ .id = "gpt2-124m", .created = 1677610602, .owned_by = "zigllama" },
+            .{ .id = "mistral-7b", .created = 1677610602, .owned_by = "zigllama" },
+        };
+        return self.respondJson(request, ModelListResponse{ .data = &available });
     }
 
     /// Chat completions endpoint (OpenAI compatible)
-    fn handleChatCompletions(self: *Self, response: *http.Server.Response) !void {
-        // Read request body
-        const body = try response.reader().readAllAlloc(self.allocator, 1024 * 1024); // 1MB max
+    fn handleChatCompletions(self: *Self, request: *Request) !void {
+        const body = try self.readBody(request);
         defer self.allocator.free(body);
 
         // Parse JSON request
-        const parsed = json.parseFromSlice(ChatCompletionRequest, self.allocator, body) catch |err| {
-            std.log.err("Failed to parse chat completion request: {}", .{err});
-            return self.sendErrorResponse(response, 400, "Invalid JSON request");
+        const parsed = std.json.parseFromSlice(ChatCompletionRequest, self.allocator, body, .{ .ignore_unknown_fields = true }) catch |err| {
+            std.log.warn("Failed to parse chat completion request: {t}", .{err});
+            return self.sendErrorResponse(request, .bad_request, "Invalid JSON request");
         };
         defer parsed.deinit();
 
-        const request = parsed.value;
-
-        // Validate model is loaded
-        if (self.model == null) {
-            return self.sendErrorResponse(response, 503, "No model loaded");
-        }
+        const chat_request = parsed.value;
 
         // Convert chat messages to prompt
-        const prompt = try self.convertChatToPrompt(request.messages);
+        const prompt = try self.convertChatToPrompt(chat_request.messages);
         defer self.allocator.free(prompt);
 
-        // Generate response
-        const generation_result = try self.generateText(prompt, request);
+        // Generate response (demo text until a model is wired in)
+        const generation_result = try self.generateText(prompt, chat_request);
         defer generation_result.deinit(self.allocator);
 
         // Handle streaming vs non-streaming
-        if (request.stream orelse false) {
-            try self.sendStreamingChatResponse(response, request, generation_result);
+        if (chat_request.stream orelse false) {
+            try self.sendStreamingChatResponse(request, chat_request, generation_result);
         } else {
-            try self.sendChatResponse(response, request, generation_result);
+            try self.sendChatResponse(request, chat_request, generation_result);
         }
     }
 
     /// Text completions endpoint
-    fn handleCompletions(self: *Self, response: *http.Server.Response) !void {
-        const body = try response.reader().readAllAlloc(self.allocator, 1024 * 1024);
+    fn handleCompletions(self: *Self, request: *Request) !void {
+        const body = try self.readBody(request);
         defer self.allocator.free(body);
 
-        const parsed = json.parseFromSlice(CompletionRequest, self.allocator, body) catch |err| {
-            std.log.err("Failed to parse completion request: {}", .{err});
-            return self.sendErrorResponse(response, 400, "Invalid JSON request");
+        const parsed = std.json.parseFromSlice(CompletionRequest, self.allocator, body, .{ .ignore_unknown_fields = true }) catch |err| {
+            std.log.warn("Failed to parse completion request: {t}", .{err});
+            return self.sendErrorResponse(request, .bad_request, "Invalid JSON request");
         };
         defer parsed.deinit();
 
-        const request = parsed.value;
+        const completion_request = parsed.value;
 
-        if (self.model == null) {
-            return self.sendErrorResponse(response, 503, "No model loaded");
-        }
-
-        // Generate response
-        const generation_result = try self.generateTextFromPrompt(request.prompt, request);
+        // Generate response (demo text until a model is wired in)
+        const generation_result = try self.generateTextFromPrompt(completion_request.prompt, completion_request);
         defer generation_result.deinit(self.allocator);
 
         // Send response
-        if (request.stream orelse false) {
-            try self.sendStreamingCompletionResponse(response, request, generation_result);
+        if (completion_request.stream orelse false) {
+            try self.sendStreamingCompletionResponse(request, completion_request, generation_result);
         } else {
-            try self.sendCompletionResponse(response, request, generation_result);
+            try self.sendCompletionResponse(request, completion_request, generation_result);
         }
     }
 
     /// Convert chat messages to a single prompt string
     fn convertChatToPrompt(self: *Self, messages: []const ChatMessage) ![]u8 {
         // Convert OpenAI ChatMessage format to our internal format
-        var template_messages = try self.allocator.alloc(chat_templates.ChatMessage, messages.len);
+        const template_messages = try self.allocator.alloc(chat_templates.ChatMessage, messages.len);
         defer self.allocator.free(template_messages);
 
         for (messages, 0..) |message, i| {
@@ -393,14 +464,11 @@ pub const ZigLlamaServer = struct {
 
         // Validate conversation format
         if (!chat_templates.ChatTemplateUtils.validateConversation(template_messages)) {
-            std.log.warn("Invalid conversation format detected");
+            std.log.warn("Invalid conversation format detected", .{});
         }
 
         // Apply template based on default or detected model type
-        const template_result = self.template_manager.applyTemplate(
-            self.default_template,
-            template_messages
-        ) catch |err| switch (err) {
+        const template_result = self.template_manager.applyTemplate(self.default_template, template_messages) catch |err| switch (err) {
             error.TemplateNotFound => {
                 std.log.warn("Template {s} not found, falling back to ChatML", .{self.default_template.toString()});
 
@@ -417,9 +485,6 @@ pub const ZigLlamaServer = struct {
 
     /// Generate text using configured sampling strategy
     fn generateText(self: *Self, prompt: []const u8, request: ChatCompletionRequest) !GenerationResult {
-        // Create sampling configuration based on request
-        var sampler = advanced_sampling.SamplingCoordinator.init(self.allocator, null);
-
         // Use advanced sampling if specified
         if (request.sampling_strategy) |strategy| {
             if (std.mem.eql(u8, strategy, "mirostat")) {
@@ -454,7 +519,7 @@ pub const ZigLlamaServer = struct {
         // Similar to generateText but for completion requests
         return try self.generateDefault(prompt, @as(ChatCompletionRequest, .{
             .model = request.model,
-            .messages = &[_]ChatMessage{},
+            .messages = &.{},
             .max_tokens = request.max_tokens,
             .temperature = request.temperature,
             .top_p = request.top_p,
@@ -505,14 +570,16 @@ pub const ZigLlamaServer = struct {
     }
 
     /// Send non-streaming chat response
-    fn sendChatResponse(self: *Self, response: *http.Server.Response, request: ChatCompletionRequest, result: GenerationResult) !void {
-        const request_id = self.generateRequestId();
+    fn sendChatResponse(self: *Self, request: *Request, chat_request: ChatCompletionRequest, result: GenerationResult) !void {
+        const request_id = try self.generateRequestId();
         defer self.allocator.free(request_id);
 
+        const prompt_tokens: u32 = 10; // Placeholder until a tokenizer is wired in
+        const completion_tokens: u32 = @intCast(result.tokens.len);
         const chat_response = ChatCompletionResponse{
             .id = request_id,
-            .created = @as(u64, @intCast(std.time.timestamp())),
-            .model = request.model,
+            .created = @intCast(std.time.timestamp()),
+            .model = chat_request.model,
             .choices = &[_]ChatChoice{.{
                 .index = 0,
                 .message = ChatMessage{
@@ -522,163 +589,126 @@ pub const ZigLlamaServer = struct {
                 .finish_reason = result.finish_reason,
             }},
             .usage = TokenUsage{
-                .prompt_tokens = 10, // Placeholder
-                .completion_tokens = @as(u32, @intCast(result.tokens.len)),
-                .total_tokens = 10 + @as(u32, @intCast(result.tokens.len)),
+                .prompt_tokens = prompt_tokens,
+                .completion_tokens = completion_tokens,
+                .total_tokens = prompt_tokens + completion_tokens,
             },
         };
 
-        const json_response = try json.stringifyAlloc(self.allocator, chat_response, .{});
-        defer self.allocator.free(json_response);
-
-        try response.headers.append("content-type", "application/json");
-        const content_length = try std.fmt.allocPrint(self.allocator, "{d}", .{json_response.len});
-        defer self.allocator.free(content_length);
-        try response.headers.append("content-length", content_length);
-
-        try response.do();
-        try response.writeAll(json_response);
-        try response.finish();
+        return self.respondJson(request, chat_response);
     }
 
-    /// Send streaming chat response
-    fn sendStreamingChatResponse(self: *Self, response: *http.Server.Response, request: ChatCompletionRequest, result: GenerationResult) !void {
-        _ = request;
-        _ = result;
+    /// Server-sent events (SSE): one `data: <json>` event per chunk, then
+    /// `data: [DONE]`, over a chunked HTTP response.
+    fn sendEventStream(self: *Self, request: *Request, events: []const []const u8) !void {
+        var buffer: [4096]u8 = undefined;
+        var headers: [cors_headers.len + 2]http.Header = undefined;
+        headers[0] = .{ .name = "content-type", .value = "text/event-stream" };
+        headers[1] = .{ .name = "cache-control", .value = "no-cache" };
+        var n: usize = 2;
+        if (self.config.enable_cors) {
+            for (cors_headers) |h| {
+                headers[n] = h;
+                n += 1;
+            }
+        }
+        var body = try request.respondStreaming(&buffer, .{ .respond_options = .{ .extra_headers = headers[0..n] } });
+        for (events) |event| {
+            try body.writer.print("data: {s}\n\n", .{event});
+        }
+        try body.writer.writeAll("data: [DONE]\n\n");
+        try body.end();
+    }
 
-        try response.headers.append("content-type", "text/event-stream");
-        try response.headers.append("cache-control", "no-cache");
-        try response.headers.append("connection", "keep-alive");
+    /// Send streaming chat response (the whole demo reply as one delta)
+    fn sendStreamingChatResponse(self: *Self, request: *Request, chat_request: ChatCompletionRequest, result: GenerationResult) !void {
+        const request_id = try self.generateRequestId();
+        defer self.allocator.free(request_id);
 
-        try response.do();
-
-        // Send chunks (simplified streaming implementation)
-        const chunk_data = "data: {\"id\":\"chatcmpl-123\",\"object\":\"chat.completion.chunk\",\"created\":1677652288,\"model\":\"llama-7b\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Hello\"},\"finish_reason\":null}]}\n\n";
-        try response.writeAll(chunk_data);
-
-        const final_chunk = "data: [DONE]\n\n";
-        try response.writeAll(final_chunk);
-
-        try response.finish();
+        const chunk = StreamChunk{
+            .id = request_id,
+            .created = @intCast(std.time.timestamp()),
+            .model = chat_request.model,
+            .choices = &[_]StreamChoice{.{
+                .index = 0,
+                .delta = .{ .role = "assistant", .content = result.text orelse "" },
+                .finish_reason = result.finish_reason,
+            }},
+        };
+        const event = try std.json.Stringify.valueAlloc(self.allocator, chunk, .{ .emit_null_optional_fields = false });
+        defer self.allocator.free(event);
+        return self.sendEventStream(request, &.{event});
     }
 
     /// Send completion response
-    fn sendCompletionResponse(self: *Self, response: *http.Server.Response, request: CompletionRequest, result: GenerationResult) !void {
-        const request_id = self.generateRequestId();
+    fn sendCompletionResponse(self: *Self, request: *Request, completion_request: CompletionRequest, result: GenerationResult) !void {
+        const request_id = try self.generateRequestId();
         defer self.allocator.free(request_id);
 
+        const prompt_tokens: u32 = 10; // Placeholder until a tokenizer is wired in
+        const completion_tokens: u32 = @intCast(result.tokens.len);
         const completion_response = CompletionResponse{
             .id = request_id,
-            .created = @as(u64, @intCast(std.time.timestamp())),
-            .model = request.model,
+            .created = @intCast(std.time.timestamp()),
+            .model = completion_request.model,
             .choices = &[_]CompletionChoice{.{
                 .text = result.text orelse "",
                 .index = 0,
                 .finish_reason = result.finish_reason,
             }},
             .usage = TokenUsage{
-                .prompt_tokens = 10,
-                .completion_tokens = @as(u32, @intCast(result.tokens.len)),
-                .total_tokens = 10 + @as(u32, @intCast(result.tokens.len)),
+                .prompt_tokens = prompt_tokens,
+                .completion_tokens = completion_tokens,
+                .total_tokens = prompt_tokens + completion_tokens,
             },
         };
 
-        const json_response = try json.stringifyAlloc(self.allocator, completion_response, .{});
-        defer self.allocator.free(json_response);
-
-        try response.headers.append("content-type", "application/json");
-        const content_length = try std.fmt.allocPrint(self.allocator, "{d}", .{json_response.len});
-        defer self.allocator.free(content_length);
-        try response.headers.append("content-length", content_length);
-
-        try response.do();
-        try response.writeAll(json_response);
-        try response.finish();
+        return self.respondJson(request, completion_response);
     }
 
-    fn sendStreamingCompletionResponse(self: *Self, response: *http.Server.Response, request: CompletionRequest, result: GenerationResult) !void {
-        _ = request;
-        _ = result;
+    fn sendStreamingCompletionResponse(self: *Self, request: *Request, completion_request: CompletionRequest, result: GenerationResult) !void {
+        const request_id = try self.generateRequestId();
+        defer self.allocator.free(request_id);
 
-        try response.headers.append("content-type", "text/event-stream");
-        try response.headers.append("cache-control", "no-cache");
-        try response.headers.append("connection", "keep-alive");
-
-        try response.do();
-
-        const chunk_data = "data: {\"id\":\"cmpl-123\",\"object\":\"text_completion\",\"created\":1677652288,\"model\":\"llama-7b\",\"choices\":[{\"text\":\" world!\",\"index\":0,\"finish_reason\":null}]}\n\n";
-        try response.writeAll(chunk_data);
-
-        const final_chunk = "data: [DONE]\n\n";
-        try response.writeAll(final_chunk);
-
-        try response.finish();
+        const chunk = CompletionResponse{
+            .id = request_id,
+            .created = @intCast(std.time.timestamp()),
+            .model = completion_request.model,
+            .choices = &[_]CompletionChoice{.{
+                .text = result.text orelse "",
+                .index = 0,
+                .finish_reason = result.finish_reason,
+            }},
+            .usage = .{ .prompt_tokens = 0, .completion_tokens = 0, .total_tokens = 0 },
+        };
+        const event = try std.json.Stringify.valueAlloc(self.allocator, chunk, .{ .emit_null_optional_fields = false });
+        defer self.allocator.free(event);
+        return self.sendEventStream(request, &.{event});
     }
 
-    /// Send error response
-    fn sendErrorResponse(self: *Self, response: *http.Server.Response, status_code: u16, message: []const u8) !void {
-        const error_response = try std.fmt.allocPrint(self.allocator,
-            "{{\"error\":{{\"message\":\"{s}\",\"type\":\"invalid_request_error\",\"code\":{d}}}}}",
-            .{ message, status_code });
-        defer self.allocator.free(error_response);
-
-        try response.headers.append("content-type", "application/json");
-        const content_length = try std.fmt.allocPrint(self.allocator, "{d}", .{error_response.len});
-        defer self.allocator.free(content_length);
-        try response.headers.append("content-length", content_length);
-
-        response.status = @enumFromInt(status_code);
-        try response.do();
-        try response.writeAll(error_response);
-        try response.finish();
-    }
-
-    /// Apply CORS middleware
-    fn applyCors(self: *Self, response: *http.Server.Response) !void {
-        _ = self;
-        try response.headers.append("access-control-allow-origin", "*");
-        try response.headers.append("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
-        try response.headers.append("access-control-allow-headers", "content-type, authorization");
-        try response.headers.append("access-control-max-age", "86400");
-    }
-
-    /// Validate API key
-    fn validateApiKey(self: *Self, request: *http.Server.Request) bool {
-        if (self.config.api_key) |expected_key| {
-            if (request.headers.getFirstValue("authorization")) |auth_header| {
-                if (std.mem.startsWith(u8, auth_header, "Bearer ")) {
-                    const provided_key = auth_header[7..];
-                    return std.mem.eql(u8, provided_key, expected_key);
-                }
-            }
-            return false;
-        }
-        return true; // No API key required
-    }
-
-    /// Extract request body as string
-    fn extractRequestBody(self: *Self, request: *http.Server.Request) ![]u8 {
-        var body = std.ArrayList(u8).init(self.allocator);
-        defer body.deinit();
-
-        var buffer: [4096]u8 = undefined;
-        while (true) {
-            const bytes_read = request.reader().read(&buffer) catch |err| switch (err) {
-                error.EndOfStream => break,
-                else => return err,
-            };
-            if (bytes_read == 0) break;
-            try body.appendSlice(buffer[0..bytes_read]);
-        }
-
-        return try body.toOwnedSlice();
+    /// Send an OpenAI-style error response
+    fn sendErrorResponse(self: *Self, request: *Request, status: http.Status, message: []const u8) !void {
+        const ErrorBody = struct {
+            @"error": struct {
+                message: []const u8,
+                type: []const u8,
+                code: u16,
+            },
+        };
+        const body = try std.json.Stringify.valueAlloc(self.allocator, ErrorBody{ .@"error" = .{
+            .message = message,
+            .type = "invalid_request_error",
+            .code = @intFromEnum(status),
+        } }, .{});
+        defer self.allocator.free(body);
+        return self.respond(request, status, body, "application/json");
     }
 
     /// Generate unique request ID
     fn generateRequestId(self: *Self) ![]u8 {
         const counter = self.request_counter.fetchAdd(1, .monotonic);
         const timestamp = std.time.timestamp();
-        return try std.fmt.allocPrint(self.allocator, "req_{x}_{d}", .{ timestamp, counter });
+        return std.fmt.allocPrint(self.allocator, "req_{x}_{d}", .{ timestamp, counter });
     }
 };
 
@@ -701,7 +731,7 @@ pub fn runServer(allocator: Allocator, config: ServerConfig) !void {
     defer server.deinit();
 
     // In a real implementation, would load model here
-    std.log.info("⚠️  Note: Using demo responses. Load a model for real inference.");
+    std.log.info("⚠️  Note: Using demo responses. Load a model for real inference.", .{});
 
     try server.start();
 }

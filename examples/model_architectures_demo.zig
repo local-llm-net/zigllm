@@ -10,51 +10,51 @@
 const std = @import("std");
 
 // Import all model architectures
-const llama = @import("../src/models/llama.zig");
-const gpt2 = @import("../src/models/gpt2.zig");
-const mistral = @import("../src/models/mistral.zig");
-const falcon = @import("../src/models/falcon.zig");
-const qwen = @import("../src/models/qwen.zig");
-const phi = @import("../src/models/phi.zig");
-const gptj = @import("../src/models/gptj.zig");
-const gpt_neox = @import("../src/models/gpt_neox.zig");
-const bloom = @import("../src/models/bloom.zig");
+const llama = @import("zigllm").models.llama;
+const gpt2 = @import("zigllm").models.gpt2;
+const mistral = @import("zigllm").models.mistral;
+const falcon = @import("zigllm").models.falcon;
+const qwen = @import("zigllm").models.qwen;
+const phi = @import("zigllm").models.phi;
+const gptj = @import("zigllm").models.gptj;
+const gpt_neox = @import("zigllm").models.gpt_neox;
+const bloom = @import("zigllm").models.bloom;
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
-    std.debug.print("=== Model Architectures Educational Demonstration ===\n\n");
+    std.debug.print("=== Model Architectures Educational Demonstration ===\n\n", .{});
 
     // Section 1: Architecture Overview
     try demonstrateArchitectures();
 
     // Section 2: Positional Encoding Innovations
-    std.debug.print("\n=== Positional Encoding Innovations ===\n");
+    std.debug.print("\n=== Positional Encoding Innovations ===\n", .{});
     try demonstratePositionalEncodings(allocator);
 
     // Section 3: Attention Mechanism Variants
-    std.debug.print("\n=== Attention Mechanism Variants ===\n");
+    std.debug.print("\n=== Attention Mechanism Variants ===\n", .{});
     try demonstrateAttentionVariants();
 
     // Section 4: Parameter Scaling Analysis
-    std.debug.print("\n=== Parameter Scaling Analysis ===\n");
+    std.debug.print("\n=== Parameter Scaling Analysis ===\n", .{});
     try demonstrateParameterScaling();
 
     // Section 5: Architectural Trade-offs
-    std.debug.print("\n=== Architectural Trade-offs ===\n");
+    std.debug.print("\n=== Architectural Trade-offs ===\n", .{});
     try demonstrateArchitecturalTradeoffs();
 
     // Section 6: Model Family Evolution
-    std.debug.print("\n=== Model Family Evolution ===\n");
+    std.debug.print("\n=== Model Family Evolution ===\n", .{});
     try demonstrateModelEvolution();
 
-    std.debug.print("\n=== Demonstration Complete ===\n");
+    std.debug.print("\n=== Demonstration Complete ===\n", .{});
 }
 
 fn demonstrateArchitectures() !void {
-    std.debug.print("=== Implemented Model Architectures ===\n\n");
+    std.debug.print("=== Implemented Model Architectures ===\n\n", .{});
 
     const architectures = [_]struct { name: []const u8, description: []const u8, key_features: []const u8 }{
         .{
@@ -112,94 +112,91 @@ fn demonstrateArchitectures() !void {
 }
 
 fn demonstratePositionalEncodings(allocator: std.mem.Allocator) !void {
-    std.debug.print("Positional encoding is crucial for transformers to understand sequence order.\n");
-    std.debug.print("Different architectures use different approaches:\n\n");
+    std.debug.print("Positional encoding is crucial for transformers to understand sequence order.\n", .{});
+    std.debug.print("Different architectures use different approaches:\n\n", .{});
 
     // 1. Learned Positional Embeddings (GPT-2)
-    std.debug.print("🔤 Learned Positional Embeddings (GPT-2)\n");
-    std.debug.print("   - Fixed-size embedding table learned during training\n");
-    std.debug.print("   - Limited to training context length\n");
-    std.debug.print("   - Simple but effective for shorter sequences\n\n");
+    std.debug.print("🔤 Learned Positional Embeddings (GPT-2)\n", .{});
+    std.debug.print("   - Fixed-size embedding table learned during training\n", .{});
+    std.debug.print("   - Limited to training context length\n", .{});
+    std.debug.print("   - Simple but effective for shorter sequences\n\n", .{});
 
     // 2. Rotary Positional Embeddings (RoPE)
-    std.debug.print("🔄 Rotary Positional Embeddings (RoPE) - LLaMA, GPT-J, GPT-NeoX\n");
-    std.debug.print("   - Applies rotation to query and key vectors\n");
-    std.debug.print("   - Naturally extrapolates to longer sequences\n");
-    std.debug.print("   - Preserves relative position information\n");
+    std.debug.print("🔄 Rotary Positional Embeddings (RoPE) - LLaMA, GPT-J, GPT-NeoX\n", .{});
+    std.debug.print("   - Applies rotation to query and key vectors\n", .{});
+    std.debug.print("   - Naturally extrapolates to longer sequences\n", .{});
+    std.debug.print("   - Preserves relative position information\n", .{});
 
     // Demonstrate RoPE computation
     var rope = try gptj.RotaryEmbedding.init(allocator, 64, 2048);
     defer rope.deinit();
-    std.debug.print("   Example: RoPE with dim=64, max_seq_len=2048 initialized\n\n");
+    std.debug.print("   Example: RoPE with dim=64, max_seq_len=2048 initialized\n\n", .{});
 
     // 3. ALiBi (Attention with Linear Biases)
-    std.debug.print("📏 ALiBi (Attention with Linear Biases) - BLOOM, Falcon variants\n");
-    std.debug.print("   - Adds linear bias to attention scores based on distance\n");
-    std.debug.print("   - No positional embeddings needed\n");
-    std.debug.print("   - Excellent extrapolation to longer sequences\n");
+    std.debug.print("📏 ALiBi (Attention with Linear Biases) - BLOOM, Falcon variants\n", .{});
+    std.debug.print("   - Adds linear bias to attention scores based on distance\n", .{});
+    std.debug.print("   - No positional embeddings needed\n", .{});
+    std.debug.print("   - Excellent extrapolation to longer sequences\n", .{});
 
     // Demonstrate ALiBi slopes
     var alibi = try bloom.ALiBi.init(allocator, 8, 2048);
     defer alibi.deinit();
-    std.debug.print("   Example ALiBi slopes for 8 heads: ");
+    std.debug.print("   Example ALiBi slopes for 8 heads: ", .{});
     for (alibi.slopes, 0..) |slope, i| {
         std.debug.print("{:.4}", .{slope});
-        if (i < alibi.slopes.len - 1) std.debug.print(", ");
+        if (i < alibi.slopes.len - 1) std.debug.print(", ", .{});
     }
-    std.debug.print("\n\n");
+    std.debug.print("\n\n", .{});
 
     // 4. Advanced RoPE Scaling
-    std.debug.print("🎯 Advanced RoPE Scaling (Qwen, GPT-NeoX)\n");
-    std.debug.print("   - Dynamic NTK (Neural Tangent Kernel) scaling\n");
-    std.debug.print("   - YARN (Yet Another RoPE extensioN) scaling\n");
-    std.debug.print("   - LogN attention scaling for better long-context performance\n\n");
+    std.debug.print("🎯 Advanced RoPE Scaling (Qwen, GPT-NeoX)\n", .{});
+    std.debug.print("   - Dynamic NTK (Neural Tangent Kernel) scaling\n", .{});
+    std.debug.print("   - YARN (Yet Another RoPE extensioN) scaling\n", .{});
+    std.debug.print("   - LogN attention scaling for better long-context performance\n\n", .{});
 }
 
 fn demonstrateAttentionVariants() !void {
-    std.debug.print("Attention mechanisms have evolved to improve efficiency and capability:\n\n");
+    std.debug.print("Attention mechanisms have evolved to improve efficiency and capability:\n\n", .{});
 
     // 1. Multi-Head Attention (Standard)
-    std.debug.print("🎭 Multi-Head Attention (GPT-2, LLaMA baseline)\n");
-    std.debug.print("   - Each head has its own Q, K, V parameters\n");
-    std.debug.print("   - Maximum expressiveness but highest parameter count\n");
+    std.debug.print("🎭 Multi-Head Attention (GPT-2, LLaMA baseline)\n", .{});
+    std.debug.print("   - Each head has its own Q, K, V parameters\n", .{});
+    std.debug.print("   - Maximum expressiveness but highest parameter count\n", .{});
     const gpt2_config = gpt2.GPT2Config.GPT2_LARGE;
-    const gpt2_attn_params = @as(u64, gpt2_config.n_head) * gpt2_config.n_embd * gpt2_config.n_embd;
-    std.debug.print("   - Example: GPT-2 Large with {} heads uses ~{}M attention parameters per layer\n\n",
-        .{ gpt2_config.n_head, gpt2_attn_params / 1_000_000 });
+    // Q, K, V and output projections: 4 matrices of d_model x d_model (biases ignored)
+    const gpt2_attn_params = 4 * @as(u64, gpt2_config.d_model) * gpt2_config.d_model;
+    std.debug.print("   - Example: GPT-2 Large with {} heads uses ~{}M attention parameters per layer\n\n", .{ gpt2_config.n_heads, gpt2_attn_params / 1_000_000 });
 
     // 2. Multi-Query Attention (MQA)
-    std.debug.print("🔍 Multi-Query Attention (Falcon)\n");
-    std.debug.print("   - Multiple query heads, but shared key and value heads\n");
-    std.debug.print("   - Dramatically reduces KV cache size during inference\n");
-    std.debug.print("   - Faster autoregressive generation\n");
+    std.debug.print("🔍 Multi-Query Attention (Falcon)\n", .{});
+    std.debug.print("   - Multiple query heads, but shared key and value heads\n", .{});
+    std.debug.print("   - Dramatically reduces KV cache size during inference\n", .{});
+    std.debug.print("   - Faster autoregressive generation\n", .{});
     const falcon_config = falcon.FalconConfig.FALCON_7B;
-    std.debug.print("   - Example: Falcon 7B uses {} query heads but only {} KV head\n\n",
-        .{ falcon_config.n_head, falcon_config.n_kv_heads });
+    std.debug.print("   - Example: Falcon 7B uses {} query heads but only {} KV head\n\n", .{ falcon_config.num_attention_heads, falcon_config.num_kv_heads });
 
     // 3. Grouped Query Attention (GQA)
-    std.debug.print("👥 Grouped Query Attention (Mistral, Qwen)\n");
-    std.debug.print("   - Compromise between MHA and MQA\n");
-    std.debug.print("   - Groups of query heads share KV heads\n");
-    std.debug.print("   - Better expressiveness than MQA, more efficient than MHA\n");
+    std.debug.print("👥 Grouped Query Attention (Mistral, Qwen)\n", .{});
+    std.debug.print("   - Compromise between MHA and MQA\n", .{});
+    std.debug.print("   - Groups of query heads share KV heads\n", .{});
+    std.debug.print("   - Better expressiveness than MQA, more efficient than MHA\n", .{});
     const mistral_config = mistral.MistralConfig.MISTRAL_7B_V0_1;
-    const group_size = mistral_config.n_head / mistral_config.n_kv_heads;
-    std.debug.print("   - Example: Mistral 7B groups {} query heads into {} KV groups ({}:1 ratio)\n\n",
-        .{ mistral_config.n_head, mistral_config.n_kv_heads, group_size });
+    const group_size = mistral_config.n_heads / mistral_config.n_kv_heads;
+    std.debug.print("   - Example: Mistral 7B groups {} query heads into {} KV groups ({}:1 ratio)\n\n", .{ mistral_config.n_heads, mistral_config.n_kv_heads, group_size });
 
     // 4. Sliding Window Attention
-    std.debug.print("🪟 Sliding Window Attention (Mistral)\n");
-    std.debug.print("   - Attention limited to a sliding window of recent tokens\n");
-    std.debug.print("   - Reduces computational complexity for long sequences\n");
-    std.debug.print("   - Information propagates through layers via overlapping windows\n");
-    std.debug.print("   - Example: Mistral uses a sliding window of {} tokens\n\n",
-        .{mistral_config.sliding_window});
+    std.debug.print("🪟 Sliding Window Attention (Mistral)\n", .{});
+    std.debug.print("   - Attention limited to a sliding window of recent tokens\n", .{});
+    std.debug.print("   - Reduces computational complexity for long sequences\n", .{});
+    std.debug.print("   - Information propagates through layers via overlapping windows\n", .{});
+    std.debug.print("   - Example: Mistral uses a sliding window of {?d} tokens\n\n", .{mistral_config.sliding_window});
 }
 
 fn demonstrateParameterScaling() !void {
-    std.debug.print("Parameter scaling shows how model families grow from small to large:\n\n");
+    std.debug.print("Parameter scaling shows how model families grow from small to large:\n\n", .{});
 
     // GPT-2 family scaling
-    std.debug.print("📊 GPT-2 Family Scaling:\n");
+    std.debug.print("📊 GPT-2 Family Scaling:\n", .{});
     const gpt2_configs = [_]gpt2.GPT2Config{
         gpt2.GPT2Config.GPT2_SMALL,
         gpt2.GPT2Config.GPT2_MEDIUM,
@@ -213,13 +210,13 @@ fn demonstrateParameterScaling() !void {
         std.debug.print("   GPT-2 {s:6}: {:4}M params, {} layers, {} heads, {} embd\n", .{
             name,
             params / 1_000_000,
-            config.n_layer,
-            config.n_head,
-            config.n_embd,
+            config.n_layers,
+            config.n_heads,
+            config.d_model,
         });
     }
 
-    std.debug.print("\n🏗️  GPT-NeoX Family Scaling:\n");
+    std.debug.print("\n🏗️  GPT-NeoX Family Scaling:\n", .{});
     const neox_configs = [_]gpt_neox.GPTNeoXConfig{
         gpt_neox.GPTNeoXConfig.GPT_NEOX_410M,
         gpt_neox.GPTNeoXConfig.GPT_NEOX_1_3B,
@@ -238,7 +235,7 @@ fn demonstrateParameterScaling() !void {
         });
     }
 
-    std.debug.print("\n🌸 BLOOM Family Scaling:\n");
+    std.debug.print("\n🌸 BLOOM Family Scaling:\n", .{});
     const bloom_configs = [_]bloom.BloomConfig{
         bloom.BloomConfig.BLOOM_560M,
         bloom.BloomConfig.BLOOM_1B7,
@@ -268,54 +265,50 @@ fn demonstrateParameterScaling() !void {
 }
 
 fn demonstrateArchitecturalTradeoffs() !void {
-    std.debug.print("Each architectural choice represents a trade-off:\n\n");
+    std.debug.print("Each architectural choice represents a trade-off:\n\n", .{});
 
-    std.debug.print("⚖️  Attention Mechanism Trade-offs:\n");
-    std.debug.print("   Multi-Head Attention (MHA):\n");
-    std.debug.print("     ✅ Maximum expressiveness\n");
-    std.debug.print("     ❌ Highest memory usage\n");
-    std.debug.print("     ❌ Slowest inference\n\n");
+    std.debug.print("⚖️  Attention Mechanism Trade-offs:\n", .{});
+    std.debug.print("   Multi-Head Attention (MHA):\n", .{});
+    std.debug.print("     ✅ Maximum expressiveness\n", .{});
+    std.debug.print("     ❌ Highest memory usage\n", .{});
+    std.debug.print("     ❌ Slowest inference\n\n", .{});
 
-    std.debug.print("   Multi-Query Attention (MQA):\n");
-    std.debug.print("     ✅ Fastest inference\n");
-    std.debug.print("     ✅ Lowest KV cache memory\n");
-    std.debug.print("     ❌ Potential quality degradation\n\n");
+    std.debug.print("   Multi-Query Attention (MQA):\n", .{});
+    std.debug.print("     ✅ Fastest inference\n", .{});
+    std.debug.print("     ✅ Lowest KV cache memory\n", .{});
+    std.debug.print("     ❌ Potential quality degradation\n\n", .{});
 
-    std.debug.print("   Grouped Query Attention (GQA):\n");
-    std.debug.print("     ✅ Balanced performance/quality\n");
-    std.debug.print("     ✅ Moderate memory savings\n");
-    std.debug.print("     ⚠️  More complex implementation\n\n");
+    std.debug.print("   Grouped Query Attention (GQA):\n", .{});
+    std.debug.print("     ✅ Balanced performance/quality\n", .{});
+    std.debug.print("     ✅ Moderate memory savings\n", .{});
+    std.debug.print("     ⚠️  More complex implementation\n\n", .{});
 
-    std.debug.print("🎯 Positional Encoding Trade-offs:\n");
-    std.debug.print("   Learned Embeddings:\n");
-    std.debug.print("     ✅ Simple implementation\n");
-    std.debug.print("     ❌ Fixed context length\n");
-    std.debug.print("     ❌ Poor extrapolation\n\n");
+    std.debug.print("🎯 Positional Encoding Trade-offs:\n", .{});
+    std.debug.print("   Learned Embeddings:\n", .{});
+    std.debug.print("     ✅ Simple implementation\n", .{});
+    std.debug.print("     ❌ Fixed context length\n", .{});
+    std.debug.print("     ❌ Poor extrapolation\n\n", .{});
 
-    std.debug.print("   RoPE (Rotary Position Embeddings):\n");
-    std.debug.print("     ✅ Better extrapolation\n");
-    std.debug.print("     ✅ Relative position encoding\n");
-    std.debug.print("     ⚠️  More complex computation\n\n");
+    std.debug.print("   RoPE (Rotary Position Embeddings):\n", .{});
+    std.debug.print("     ✅ Better extrapolation\n", .{});
+    std.debug.print("     ✅ Relative position encoding\n", .{});
+    std.debug.print("     ⚠️  More complex computation\n\n", .{});
 
-    std.debug.print("   ALiBi (Attention Linear Bias):\n");
-    std.debug.print("     ✅ Excellent extrapolation\n");
-    std.debug.print("     ✅ No position embeddings needed\n");
-    std.debug.print("     ⚠️  Different attention computation\n\n");
+    std.debug.print("   ALiBi (Attention Linear Bias):\n", .{});
+    std.debug.print("     ✅ Excellent extrapolation\n", .{});
+    std.debug.print("     ✅ No position embeddings needed\n", .{});
+    std.debug.print("     ⚠️  Different attention computation\n\n", .{});
 
-    std.debug.print("🔧 Activation Function Trade-offs:\n");
-    std.debug.print("   GELU: Smooth, differentiable, standard choice\n");
-    std.debug.print("   SwiGLU: Better performance but 1.5x parameters in MLP\n");
-    std.debug.print("   ReLU: Fastest but can cause dead neurons\n\n");
+    std.debug.print("🔧 Activation Function Trade-offs:\n", .{});
+    std.debug.print("   GELU: Smooth, differentiable, standard choice\n", .{});
+    std.debug.print("   SwiGLU: Better performance but 1.5x parameters in MLP\n", .{});
+    std.debug.print("   ReLU: Fastest but can cause dead neurons\n\n", .{});
 }
 
 fn demonstrateModelEvolution() !void {
-    std.debug.print("Evolution of transformer architectures over time:\n\n");
+    std.debug.print("Evolution of transformer architectures over time:\n\n", .{});
 
-    const timeline = [_]struct {
-        year: []const u8,
-        model: []const u8,
-        innovation: []const u8
-    }{
+    const timeline = [_]struct { year: []const u8, model: []const u8, innovation: []const u8 }{
         .{ .year = "2017", .model = "Transformer (Original)", .innovation = "Self-attention mechanism" },
         .{ .year = "2018", .model = "GPT-1", .innovation = "Decoder-only architecture" },
         .{ .year = "2019", .model = "GPT-2", .innovation = "Scale and layer normalization improvements" },
@@ -335,10 +328,10 @@ fn demonstrateModelEvolution() !void {
         std.debug.print("   Key Innovation: {s}\n\n", .{entry.innovation});
     }
 
-    std.debug.print("🔮 Key Trends:\n");
-    std.debug.print("   1. Efficiency Improvements: MQA, GQA, sliding window attention\n");
-    std.debug.print("   2. Better Positional Encoding: RoPE, ALiBi, dynamic scaling\n");
-    std.debug.print("   3. Architectural Optimizations: Parallel residuals, RMSNorm, SwiGLU\n");
-    std.debug.print("   4. Scaling Innovations: Better parameter utilization\n");
-    std.debug.print("   5. Specialization: Multilingual, code, reasoning-focused models\n\n");
+    std.debug.print("🔮 Key Trends:\n", .{});
+    std.debug.print("   1. Efficiency Improvements: MQA, GQA, sliding window attention\n", .{});
+    std.debug.print("   2. Better Positional Encoding: RoPE, ALiBi, dynamic scaling\n", .{});
+    std.debug.print("   3. Architectural Optimizations: Parallel residuals, RMSNorm, SwiGLU\n", .{});
+    std.debug.print("   4. Scaling Innovations: Better parameter utilization\n", .{});
+    std.debug.print("   5. Specialization: Multilingual, code, reasoning-focused models\n\n", .{});
 }

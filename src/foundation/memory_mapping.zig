@@ -1,15 +1,34 @@
 const std = @import("std");
-const os = std.os;
+const builtin = @import("builtin");
+const posix = std.posix;
 const Allocator = std.mem.Allocator;
 const foundation = @import("tensor.zig");
 const Tensor = foundation.Tensor;
 
+/// Minimum page alignment of every mapping (a compile-time constant).
+const page_align = std.heap.page_size_min;
+
+/// A typed, non-owning view into mapped memory.
+///
+/// ## Educational Note: Views vs. Tensors
+/// `Tensor(T)` owns its buffer and frees it with its allocator. Mapped memory
+/// belongs to the `MemoryMap` and is released by `munmap`, so handing it out
+/// as a `Tensor` would invite a double free. A view only borrows the bytes:
+/// it is valid until the mapping is unmapped and needs no cleanup itself.
+pub fn TensorView(comptime T: type) type {
+    return struct {
+        data: []T,
+        shape: []const usize,
+    };
+}
+
 /// Memory mapping support for large model files
 /// Provides efficient loading of model weights without full memory allocation
 pub const MemoryMap = struct {
-    ptr: [*]align(std.mem.page_size) u8,
+    ptr: [*]align(page_align) u8,
     len: usize,
-    fd: os.fd_t,
+    /// True when the mapping is backed by a file (msync is meaningful).
+    file_backed: bool,
     locked: bool,
 
     const Self = @This();
@@ -23,11 +42,11 @@ pub const MemoryMap = struct {
 
     /// Memory mapping flags
     pub const Flags = struct {
-        shared: bool = false,      // Share mapping with other processes
-        private: bool = true,      // Create private copy-on-write mapping
-        anonymous: bool = false,   // Create anonymous mapping (no file)
-        populate: bool = false,    // Populate page tables (pre-fault pages)
-        huge_pages: bool = false,  // Use huge pages if available
+        shared: bool = false, // Share mapping with other processes
+        private: bool = true, // Create private copy-on-write mapping
+        anonymous: bool = false, // Create anonymous mapping (no file)
+        populate: bool = false, // Populate page tables (pre-fault pages, Linux only)
+        huge_pages: bool = false, // Use huge pages if available (Linux only)
     };
 
     /// Create memory mapping from file
@@ -40,6 +59,7 @@ pub const MemoryMap = struct {
             },
             else => return err,
         };
+        // The mapping stays valid after the file descriptor is closed.
         defer file.close();
 
         // Get file size
@@ -48,63 +68,46 @@ pub const MemoryMap = struct {
             return error.EmptyFile;
         }
 
-        // Map file to memory
-        const fd = file.handle;
-        const prot = createProtectionFlags(protection);
-        const map_flags = createMappingFlags(flags);
-
-        const ptr = os.mmap(
-            null,
-            file_size,
-            prot,
-            map_flags,
-            fd,
-            0,
-        ) catch |err| switch (err) {
+        var map_flags = createMappingFlags(flags);
+        map_flags.ANONYMOUS = false;
+        const memory = posix.mmap(null, file_size, createProtectionFlags(protection), map_flags, file.handle, 0) catch |err| switch (err) {
             error.MemoryMappingNotSupported => {
-                std.log.err("Memory mapping not supported on this platform");
+                std.log.err("Memory mapping not supported on this platform", .{});
                 return error.UnsupportedOperation;
             },
             error.OutOfMemory => {
-                std.log.err("Failed to map file: out of virtual memory");
+                std.log.err("Failed to map file: out of virtual memory", .{});
                 return error.OutOfMemory;
             },
             else => return err,
         };
 
         return Self{
-            .ptr = @as([*]align(std.mem.page_size) u8, @ptrCast(ptr)),
-            .len = file_size,
-            .fd = fd,
+            .ptr = memory.ptr,
+            .len = memory.len,
+            .file_backed = true,
             .locked = false,
         };
     }
 
     /// Create anonymous memory mapping (no backing file)
     pub fn anonymous(size: usize, protection: Protection, flags: Flags) !Self {
-        const prot = createProtectionFlags(protection);
         var map_flags = createMappingFlags(flags);
-        map_flags |= os.MAP.ANONYMOUS;
+        map_flags.ANONYMOUS = true;
 
-        const ptr = os.mmap(
-            null,
-            size,
-            prot,
-            map_flags,
-            -1,
-            0,
-        ) catch |err| switch (err) {
+        const memory = posix.mmap(null, size, createProtectionFlags(protection), map_flags, -1, 0) catch |err| switch (err) {
+            error.MemoryMappingNotSupported => return error.UnsupportedOperation,
             error.OutOfMemory => {
-                std.log.err("Failed to create anonymous mapping: out of virtual memory");
+                std.log.err("Failed to create anonymous mapping: out of virtual memory", .{});
                 return error.OutOfMemory;
             },
             else => return err,
         };
 
         return Self{
-            .ptr = @as([*]align(std.mem.page_size) u8, @ptrCast(ptr)),
-            .len = size,
-            .fd = -1,
+            .ptr = memory.ptr,
+            .len = memory.len,
+            .file_backed = false,
             .locked = false,
         };
     }
@@ -114,59 +117,65 @@ pub const MemoryMap = struct {
         if (self.locked) {
             self.unlock() catch {};
         }
-
-        os.munmap(@as([*]align(std.mem.page_size) u8, self.ptr)[0..self.len]) catch |err| {
-            std.log.warn("Failed to unmap memory: {}", .{err});
-        };
+        posix.munmap(self.ptr[0..self.len]);
     }
 
-    /// Lock pages in physical memory (prevent swapping)
-    pub fn lock(self: *Self) !void {
-        if (self.locked) return;
+    /// Errors from `lock`/`unlock`, spelled out so callers can match on them
+    /// on every platform (only Linux can produce the non-Unsupported ones).
+    pub const LockError = error{ UnsupportedOperation, OutOfMemory, PermissionDenied, Unexpected };
 
-        os.mlock(self.ptr[0..self.len]) catch |err| switch (err) {
-            error.MemoryLockingNotSupported => {
-                std.log.warn("Memory locking not supported on this platform");
-                return error.UnsupportedOperation;
-            },
-            error.OutOfMemory => {
-                std.log.warn("Failed to lock memory: insufficient physical memory or locked memory limit reached");
+    /// Lock pages in physical memory (prevent swapping).
+    /// Implemented with the mlock syscall on Linux; other platforms report
+    /// error.UnsupportedOperation.
+    pub fn lock(self: *Self) LockError!void {
+        if (self.locked) return;
+        if (builtin.os.tag != .linux) return error.UnsupportedOperation;
+
+        const linux = std.os.linux;
+        switch (linux.E.init(linux.mlock(self.ptr, self.len))) {
+            .SUCCESS => {},
+            .NOMEM, .AGAIN => {
+                std.log.warn("Failed to lock memory: insufficient physical memory or locked memory limit reached", .{});
                 return error.OutOfMemory;
             },
-            error.PermissionDenied => {
-                std.log.warn("Failed to lock memory: insufficient permissions");
+            .PERM => {
+                std.log.warn("Failed to lock memory: insufficient permissions", .{});
                 return error.PermissionDenied;
             },
-            else => return err,
-        };
+            .NOSYS => return error.UnsupportedOperation,
+            else => |e| return posix.unexpectedErrno(e),
+        }
 
         self.locked = true;
         std.log.info("Locked {d} MB of memory in RAM", .{self.len / (1024 * 1024)});
     }
 
     /// Unlock pages (allow swapping)
-    pub fn unlock(self: *Self) !void {
+    pub fn unlock(self: *Self) LockError!void {
         if (!self.locked) return;
+        if (builtin.os.tag != .linux) return error.UnsupportedOperation;
 
-        os.munlock(self.ptr[0..self.len]) catch |err| switch (err) {
-            else => {
-                std.log.warn("Failed to unlock memory: {}", .{err});
-                return err;
+        const linux = std.os.linux;
+        switch (linux.E.init(linux.munlock(self.ptr, self.len))) {
+            .SUCCESS => {},
+            else => |e| {
+                std.log.warn("Failed to unlock memory: {s}", .{@tagName(e)});
+                return posix.unexpectedErrno(e);
             },
-        };
+        }
 
         self.locked = false;
     }
 
     /// Prefault pages (load into memory)
     pub fn prefault(self: *Self) !void {
-        // Touch every page to ensure it's loaded
-        const page_size = std.mem.page_size;
+        // Touch every page to ensure it's loaded. The volatile read keeps the
+        // compiler from optimizing the otherwise unused load away.
+        const page_size = std.heap.pageSize();
         var offset: usize = 0;
 
         while (offset < self.len) {
-            // Read first byte of each page
-            _ = self.ptr[offset];
+            _ = @as(*volatile u8, &self.ptr[offset]).*;
             offset += page_size;
         }
 
@@ -175,21 +184,16 @@ pub const MemoryMap = struct {
 
     /// Advise kernel about memory usage patterns
     pub fn advise(self: *Self, advice: MemoryAdvice) !void {
-        const madv_advice = switch (advice) {
-            .Normal => os.MADV.NORMAL,
-            .Random => os.MADV.RANDOM,
-            .Sequential => os.MADV.SEQUENTIAL,
-            .WillNeed => os.MADV.WILLNEED,
-            .DontNeed => os.MADV.DONTNEED,
+        const madv_advice: u32 = switch (advice) {
+            .Normal => posix.MADV.NORMAL,
+            .Random => posix.MADV.RANDOM,
+            .Sequential => posix.MADV.SEQUENTIAL,
+            .WillNeed => posix.MADV.WILLNEED,
+            .DontNeed => posix.MADV.DONTNEED,
         };
 
-        os.madvise(self.ptr[0..self.len], madv_advice) catch |err| switch (err) {
-            error.InvalidArgument => {
-                std.log.warn("Invalid memory advice argument");
-            },
-            else => {
-                std.log.warn("Failed to set memory advice: {}", .{err});
-            },
+        posix.madvise(self.ptr, self.len, madv_advice) catch |err| {
+            std.log.warn("Failed to set memory advice: {s}", .{@errorName(err)});
         };
     }
 
@@ -199,52 +203,42 @@ pub const MemoryMap = struct {
         if (offset + byte_size > self.len) {
             return error.OutOfBounds;
         }
+        if ((@intFromPtr(self.ptr) + offset) % @alignOf(T) != 0) {
+            return error.MisalignedOffset;
+        }
 
         const byte_ptr = self.ptr + offset;
-        const typed_ptr = @as([*]T, @ptrCast(@alignCast(byte_ptr)));
+        const typed_ptr: [*]T = @ptrCast(@alignCast(byte_ptr));
         return typed_ptr[0..count];
     }
 
-    /// Create tensor from mapped memory region
-    pub fn createTensor(self: *Self, comptime T: type, offset: usize,
-                       shape: []const usize) !Tensor(T) {
-        const total_elements = blk: {
-            var total: usize = 1;
-            for (shape) |dim| total *= dim;
-            break :blk total;
-        };
+    /// Create a tensor view over a mapped memory region (no copy).
+    /// `shape` is borrowed, not copied: it must outlive the view.
+    pub fn createTensor(self: *Self, comptime T: type, offset: usize, shape: []const usize) !TensorView(T) {
+        var total_elements: usize = 1;
+        for (shape) |dim| total_elements *= dim;
 
-        const data = try self.getSlice(T, offset, total_elements);
-
-        return Tensor(T){
-            .data = data,
+        return .{
+            .data = try self.getSlice(T, offset, total_elements),
             .shape = shape,
         };
     }
 
     /// Synchronize mapped memory with backing file
     pub fn sync(self: *Self, async_sync: bool) !void {
-        if (self.fd == -1) return; // Anonymous mapping, nothing to sync
+        if (!self.file_backed) return; // Anonymous mapping, nothing to sync
 
-        const flags = if (async_sync) os.MS.ASYNC else os.MS.SYNC;
-
-        os.msync(self.ptr[0..self.len], flags) catch |err| switch (err) {
-            error.InvalidArgument => {
-                std.log.warn("Invalid msync arguments");
-            },
-            else => {
-                std.log.warn("Failed to sync memory mapping: {}", .{err});
-                return err;
-            },
-        };
+        const flags: i32 = if (async_sync) posix.MSF.ASYNC else posix.MSF.SYNC;
+        try posix.msync(self.ptr[0..self.len], flags);
     }
 
     /// Get memory usage statistics
     pub fn getStats(self: *Self) MemoryStats {
+        const page_size = std.heap.pageSize();
         return MemoryStats{
             .total_size = self.len,
-            .page_size = std.mem.page_size,
-            .num_pages = (self.len + std.mem.page_size - 1) / std.mem.page_size,
+            .page_size = page_size,
+            .num_pages = (self.len + page_size - 1) / page_size,
             .is_locked = self.locked,
             .estimated_resident = if (self.locked) self.len else self.len / 2, // Rough estimate
         };
@@ -252,46 +246,42 @@ pub const MemoryMap = struct {
 
     // Helper functions
     fn createProtectionFlags(protection: Protection) u32 {
-        var prot: u32 = 0;
-        if (protection.read) prot |= os.PROT.READ;
-        if (protection.write) prot |= os.PROT.WRITE;
-        if (protection.exec) prot |= os.PROT.EXEC;
+        var prot: u32 = posix.PROT.NONE;
+        if (protection.read) prot |= posix.PROT.READ;
+        if (protection.write) prot |= posix.PROT.WRITE;
+        if (protection.exec) prot |= posix.PROT.EXEC;
         return prot;
     }
 
-    fn createMappingFlags(flags: Flags) u32 {
-        var map_flags: u32 = 0;
-        if (flags.shared) map_flags |= os.MAP.SHARED;
-        if (flags.private) map_flags |= os.MAP.PRIVATE;
-        if (flags.populate) {
-            // Note: MAP_POPULATE is Linux-specific
-            const MAP_POPULATE = 0x8000;
-            map_flags |= MAP_POPULATE;
+    fn createMappingFlags(flags: Flags) posix.MAP {
+        var map: posix.MAP = .{ .TYPE = if (flags.shared) .SHARED else .PRIVATE };
+        map.ANONYMOUS = flags.anonymous;
+        // MAP_POPULATE and MAP_HUGETLB only exist on Linux.
+        if (@hasField(posix.MAP, "POPULATE")) {
+            if (flags.populate) map.POPULATE = true;
         }
-        if (flags.huge_pages) {
-            // Note: MAP_HUGETLB is Linux-specific
-            const MAP_HUGETLB = 0x40000;
-            map_flags |= MAP_HUGETLB;
+        if (@hasField(posix.MAP, "HUGETLB")) {
+            if (flags.huge_pages) map.HUGETLB = true;
         }
-        return map_flags;
+        return map;
     }
 };
 
 /// Memory usage advice for kernel optimization
 pub const MemoryAdvice = enum {
-    Normal,     // No special treatment
-    Random,     // Expect random page references
+    Normal, // No special treatment
+    Random, // Expect random page references
     Sequential, // Expect sequential page references
-    WillNeed,   // Expect access in near future
-    DontNeed,   // Don't expect access in near future
+    WillNeed, // Expect access in near future
+    DontNeed, // Don't expect access in near future
 };
 
 /// Memory mapping statistics
 pub const MemoryStats = struct {
-    total_size: usize,        // Total mapped size
-    page_size: usize,         // System page size
-    num_pages: usize,         // Number of pages
-    is_locked: bool,          // Whether memory is locked
+    total_size: usize, // Total mapped size
+    page_size: usize, // System page size
+    num_pages: usize, // Number of pages
+    is_locked: bool, // Whether memory is locked
     estimated_resident: usize, // Estimated resident memory
 };
 
@@ -304,7 +294,7 @@ pub const ModelFileMapper = struct {
 
     pub fn init(allocator: Allocator) Self {
         return Self{
-            .mappings = std.ArrayList(MemoryMap).init(allocator),
+            .mappings = .empty,
             .allocator = allocator,
         };
     }
@@ -313,12 +303,11 @@ pub const ModelFileMapper = struct {
         for (self.mappings.items) |*mapping| {
             mapping.deinit();
         }
-        self.mappings.deinit();
+        self.mappings.deinit(self.allocator);
     }
 
     /// Load model file with memory mapping
-    pub fn loadModelFile(self: *Self, path: []const u8, lock_memory: bool,
-                        prefault: bool) !*MemoryMap {
+    pub fn loadModelFile(self: *Self, path: []const u8, lock_memory: bool, prefault: bool) !*MemoryMap {
         const protection = MemoryMap.Protection{
             .read = true,
             .write = false,
@@ -337,7 +326,7 @@ pub const ModelFileMapper = struct {
         if (lock_memory) {
             mapping.lock() catch |err| switch (err) {
                 error.UnsupportedOperation, error.PermissionDenied => {
-                    std.log.warn("Could not lock model in memory: {}", .{err});
+                    std.log.warn("Could not lock model in memory: {s}", .{@errorName(err)});
                 },
                 else => return err,
             };
@@ -351,13 +340,12 @@ pub const ModelFileMapper = struct {
         // Advise kernel about access patterns
         mapping.advise(.Sequential) catch {};
 
-        try self.mappings.append(mapping);
+        try self.mappings.append(self.allocator, mapping);
         return &self.mappings.items[self.mappings.items.len - 1];
     }
 
     /// Create tensor from model file section
-    pub fn createModelTensor(self: *Self, mapping: *MemoryMap, comptime T: type,
-                            offset: usize, shape: []const usize) !Tensor(T) {
+    pub fn createModelTensor(self: *Self, mapping: *MemoryMap, comptime T: type, offset: usize, shape: []const usize) !TensorView(T) {
         _ = self; // No state needed for this operation
         return try mapping.createTensor(T, offset, shape);
     }
@@ -366,7 +354,7 @@ pub const ModelFileMapper = struct {
     pub fn getTotalMemoryUsage(self: *Self) MemoryStats {
         var total_stats = MemoryStats{
             .total_size = 0,
-            .page_size = std.mem.page_size,
+            .page_size = std.heap.pageSize(),
             .num_pages = 0,
             .is_locked = false,
             .estimated_resident = 0,
@@ -391,9 +379,9 @@ pub const ModelFileMapper = struct {
         const total_mb = @as(f64, @floatFromInt(stats.total_size)) / (1024.0 * 1024.0);
         const resident_mb = @as(f64, @floatFromInt(stats.estimated_resident)) / (1024.0 * 1024.0);
 
-        std.log.info("Memory mapping usage:");
-        std.log.info("  Total mapped: {d:.1f} MB ({d} pages)", .{ total_mb, stats.num_pages });
-        std.log.info("  Estimated resident: {d:.1f} MB", .{resident_mb});
+        std.log.info("Memory mapping usage:", .{});
+        std.log.info("  Total mapped: {d:.1} MB ({d} pages)", .{ total_mb, stats.num_pages });
+        std.log.info("  Estimated resident: {d:.1} MB", .{resident_mb});
         std.log.info("  Memory locked: {}", .{stats.is_locked});
         std.log.info("  Page size: {d} KB", .{stats.page_size / 1024});
     }
@@ -420,33 +408,35 @@ pub const GGUFMapper = struct {
         std.log.info("Loading GGUF file with memory mapping: {s}", .{path});
 
         // Load with memory mapping optimized for model inference
-        const mapping = try self.file_mapper.loadModelFile(
-            path,
-            lock_weights,  // Lock if requested
-            true          // Prefault pages for better performance
+        const mapping = try self.file_mapper.loadModelFile(path, lock_weights, // Lock if requested
+            true // Prefault pages for better performance
         );
 
         // Advise kernel that we'll access data sequentially initially,
         // then randomly during inference
         mapping.advise(.Sequential) catch {};
 
-        std.log.info("GGUF file loaded successfully");
+        std.log.info("GGUF file loaded successfully", .{});
         self.file_mapper.printMemoryUsage();
 
         return mapping;
     }
 
     /// Create weight tensor from GGUF mapping
-    pub fn createWeightTensor(self: *Self, mapping: *MemoryMap, comptime T: type,
-                             offset: usize, shape: []const usize) !Tensor(T) {
+    pub fn createWeightTensor(self: *Self, mapping: *MemoryMap, comptime T: type, offset: usize, shape: []const usize) !TensorView(T) {
+        _ = self;
         const tensor = try mapping.createTensor(T, offset, shape);
 
-        // For weight tensors, advise kernel we'll access randomly
-        const tensor_bytes = tensor.data.len * @sizeOf(T);
-        const tensor_ptr = @as([*]u8, @ptrCast(tensor.data.ptr));
+        // For weight tensors, advise kernel we'll access randomly. madvise
+        // works on whole pages, so round the start down to a page boundary.
+        const page_size = std.heap.pageSize();
+        const start = @intFromPtr(tensor.data.ptr);
+        const page_start = start - (start % page_size);
+        const length = start + tensor.data.len * @sizeOf(T) - page_start;
+        const page_ptr: [*]align(page_align) u8 = @ptrFromInt(page_start);
 
-        os.madvise(tensor_ptr[0..tensor_bytes], os.MADV.RANDOM) catch |err| {
-            std.log.debug("Could not set random access advice for tensor: {}", .{err});
+        posix.madvise(page_ptr, length, posix.MADV.RANDOM) catch |err| {
+            std.log.debug("Could not set random access advice for tensor: {s}", .{@errorName(err)});
         };
 
         return tensor;

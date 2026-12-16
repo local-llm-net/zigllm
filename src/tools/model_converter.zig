@@ -6,12 +6,12 @@ const memory_mapping = @import("../foundation/memory_mapping.zig");
 
 /// Supported model formats for conversion
 pub const ModelFormat = enum {
-    PyTorch,     // .pt, .pth files
-    GGUF,        // .gguf files (llama.cpp format)
+    PyTorch, // .pt, .pth files
+    GGUF, // .gguf files (llama.cpp format)
     SafeTensors, // .safetensors files (Hugging Face)
-    ONNX,        // .onnx files (Open Neural Network Exchange)
-    TensorFlow,  // .pb files (TensorFlow SavedModel)
-    Custom,      // Custom ZigLlama format
+    ONNX, // .onnx files (Open Neural Network Exchange)
+    TensorFlow, // .pb files (TensorFlow SavedModel)
+    Custom, // Custom ZigLlama format
 
     /// Get format from file extension
     pub fn fromExtension(path: []const u8) ?ModelFormat {
@@ -170,7 +170,7 @@ pub const TensorDataType = enum {
             .F16, .BF16, .I16 => 2,
             .Q4_0, .Q4_1 => 18, // Block size for Q4
             .Q5_0, .Q5_1 => 22, // Block size for Q5
-            .Q8_0 => 34,        // Block size for Q8
+            .Q8_0 => 34, // Block size for Q8
             .I8 => 1,
         };
     }
@@ -232,14 +232,16 @@ pub const ModelConverter = struct {
         defer self.freeModel(source_model);
 
         // Apply quantization if requested
+        // (A `defer` inside the `if` would free the quantized copy as soon as
+        // the `if` block ends, before it is saved; free it at function exit.)
         var converted_model = source_model;
+        var owns_converted = false;
+        defer if (owns_converted) self.freeModel(converted_model);
         if (self.config.quantization_type) |quant_type| {
             if (quant_type != .None) {
                 self.reportProgress(0.4, "Applying quantization");
                 converted_model = try self.applyQuantization(source_model, quant_type);
-                if (converted_model.tensors.ptr != source_model.tensors.ptr) {
-                    defer self.freeModel(converted_model);
-                }
+                owns_converted = true;
             }
         }
 
@@ -266,7 +268,7 @@ pub const ModelConverter = struct {
             .PyTorch => try self.loadPyTorch(path),
             .Custom => try self.loadCustom(path),
             else => {
-                std.log.err("Loading from {} format not yet implemented", .{format});
+                std.log.err("Loading from {s} format not yet implemented", .{format.toString()});
                 return error.UnsupportedFormat;
             },
         };
@@ -281,7 +283,7 @@ pub const ModelConverter = struct {
             .SafeTensors => try self.saveSafeTensors(model, path),
             .Custom => try self.saveCustom(model, path),
             else => {
-                std.log.err("Saving to {} format not yet implemented", .{format});
+                std.log.err("Saving to {s} format not yet implemented", .{format.toString()});
                 return error.UnsupportedFormat;
             },
         };
@@ -294,18 +296,18 @@ pub const ModelConverter = struct {
 
         // Read GGUF header
         var header_buffer: [1024]u8 = undefined;
-        _ = try file.readAll(&header_buffer);
+        const header_len = try file.readAll(&header_buffer);
 
         // Parse header (simplified)
-        if (!std.mem.startsWith(u8, &header_buffer, "GGUF")) {
+        if (!std.mem.startsWith(u8, header_buffer[0..header_len], "GGUF")) {
             return error.InvalidGGUFFormat;
         }
 
         // Create model data structure
         var model = ModelData{
             .metadata = try self.createDefaultMetadata("llama", .GGUF),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         // TODO: Implement full GGUF parsing
@@ -318,10 +320,10 @@ pub const ModelConverter = struct {
             .offset = 0,
             .quantized = false,
         };
-        try model.tensors.append(tensor_info);
+        try model.tensors.append(self.allocator, tensor_info);
 
         if (self.config.verbose) {
-            std.log.info("Loaded GGUF model with {} tensors", .{model.tensors.items.len});
+            std.log.info("Loaded GGUF model with {d} tensors", .{model.tensors.items.len});
         }
 
         return model;
@@ -346,10 +348,10 @@ pub const ModelConverter = struct {
         defer self.allocator.free(header_json);
         _ = try file.readAll(header_json);
 
-        var model = ModelData{
+        const model = ModelData{
             .metadata = try self.createDefaultMetadata("unknown", .SafeTensors),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         // Parse JSON header (simplified - would use real JSON parser in production)
@@ -358,7 +360,7 @@ pub const ModelConverter = struct {
         }
 
         // TODO: Implement JSON parsing and tensor loading
-        std.log.warn("SafeTensors loading is simplified for demo purposes");
+        std.log.warn("SafeTensors loading is simplified for demo purposes", .{});
 
         return model;
     }
@@ -366,12 +368,12 @@ pub const ModelConverter = struct {
     /// Load PyTorch format (placeholder)
     fn loadPyTorch(self: *Self, path: []const u8) !ModelData {
         _ = path;
-        std.log.warn("PyTorch loading not implemented - would require Python integration");
+        std.log.warn("PyTorch loading not implemented - would require Python integration", .{});
 
-        var model = ModelData{
+        const model = ModelData{
             .metadata = try self.createDefaultMetadata("pytorch", .PyTorch),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         return model;
@@ -401,14 +403,14 @@ pub const ModelConverter = struct {
         defer self.allocator.free(metadata_json);
         _ = try file.readAll(metadata_json);
 
-        var model = ModelData{
+        const model = ModelData{
             .metadata = try self.createDefaultMetadata("custom", .Custom),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         if (self.config.verbose) {
-            std.log.info("Loaded custom ZigLlama model format");
+            std.log.info("Loaded custom ZigLlama model format", .{});
         }
 
         return model;
@@ -503,18 +505,17 @@ pub const ModelConverter = struct {
 
     /// Apply quantization to model
     fn applyQuantization(self: *Self, model: ModelData, quant_type: QuantizationType) !ModelData {
-        _ = quant_type;
 
         // Create quantized model (simplified)
         var quantized_model = ModelData{
             .metadata = try self.createDefaultMetadata(model.metadata.architecture, .GGUF),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         // Copy tensors with quantization applied
         for (model.tensors.items) |tensor| {
-            var quantized_tensor = TensorInfo{
+            const quantized_tensor = TensorInfo{
                 .name = try self.allocator.dupe(u8, tensor.name),
                 .shape = try self.allocator.dupe(usize, tensor.shape),
                 .data_type = .Q4_0, // Simplified quantization
@@ -522,11 +523,11 @@ pub const ModelConverter = struct {
                 .offset = tensor.offset,
                 .quantized = true,
             };
-            try quantized_model.tensors.append(quantized_tensor);
+            try quantized_model.tensors.append(self.allocator, quantized_tensor);
         }
 
         if (self.config.verbose) {
-            std.log.info("Applied {} quantization to {} tensors", .{ quant_type, model.tensors.items.len });
+            std.log.info("Applied {s} quantization to {d} tensors", .{ quant_type.toString(), model.tensors.items.len });
         }
 
         return quantized_model;
@@ -551,7 +552,7 @@ pub const ModelConverter = struct {
     }
 
     /// Create default metadata
-    fn createDefaultMetadata(self: *Self, architecture: []const u8, format: ModelFormat) !ModelMetadata {
+    pub fn createDefaultMetadata(self: *Self, architecture: []const u8, format: ModelFormat) !ModelMetadata {
         return ModelMetadata{
             .architecture = try self.allocator.dupe(u8, architecture),
             .vocab_size = 32000,
@@ -570,23 +571,24 @@ pub const ModelConverter = struct {
     }
 
     /// Report progress to callback if set
-    fn reportProgress(self: *Self, progress: f32, message: []const u8) void {
+    pub fn reportProgress(self: *Self, progress: f32, message: []const u8) void {
         if (self.progress_callback) |callback| {
             callback(progress, message);
         }
         if (self.config.verbose) {
-            std.log.info("[{d:5.1f}%] {s}", .{ progress * 100, message });
+            std.log.info("[{d:5.1}%] {s}", .{ progress * 100, message });
         }
     }
 
     /// Free model data
-    fn freeModel(self: *Self, model: ModelData) void {
+    fn freeModel(self: *Self, model_data: ModelData) void {
+        var model = model_data;
         model.metadata.deinit(self.allocator);
         for (model.tensors.items) |tensor| {
             tensor.deinit(self.allocator);
         }
-        model.tensors.deinit();
-        model.data.deinit();
+        model.tensors.deinit(self.allocator);
+        model.data.deinit(self.allocator);
     }
 };
 
@@ -604,16 +606,16 @@ pub const ConversionUtils = struct {
         // Rough estimates in seconds
         const base_time = file_size / (50 * 1024 * 1024); // 50MB/s processing
 
-        const format_multiplier = switch (source_format) {
-            .PyTorch => 2.0,      // Slower due to Python integration
-            .GGUF => 1.0,         // Native format
-            .SafeTensors => 1.2,  // JSON parsing overhead
-            .ONNX => 1.5,         // Complex graph structure
-            .TensorFlow => 1.8,   // Protocol buffer parsing
-            .Custom => 0.8,       // Optimized format
+        const format_multiplier: f64 = switch (source_format) {
+            .PyTorch => 2.0, // Slower due to Python integration
+            .GGUF => 1.0, // Native format
+            .SafeTensors => 1.2, // JSON parsing overhead
+            .ONNX => 1.5, // Complex graph structure
+            .TensorFlow => 1.8, // Protocol buffer parsing
+            .Custom => 0.8, // Optimized format
         };
 
-        const target_multiplier = switch (target_format) {
+        const target_multiplier: f64 = switch (target_format) {
             .GGUF => 1.0,
             .SafeTensors => 1.1,
             .Custom => 0.9,
@@ -652,27 +654,25 @@ pub const ConversionUtils = struct {
         hasher.final(&hash);
 
         // Convert to hex string
-        var hex_hash = try allocator.alloc(u8, 64);
-        _ = std.fmt.bufPrint(hex_hash, "{x}", .{std.fmt.fmtSliceHexLower(&hash)}) catch unreachable;
-
-        return hex_hash;
+        const hex_hash = std.fmt.bytesToHex(hash, .lower);
+        return allocator.dupe(u8, &hex_hash);
     }
 
     /// List supported conversion pairs
     pub fn getSupportedConversions(allocator: Allocator) ![]ConversionPair {
-        var conversions = std.ArrayList(ConversionPair).init(allocator);
+        var conversions: std.ArrayList(ConversionPair) = .empty;
 
         // Native conversions (fully implemented)
-        try conversions.append(.{ .from = .GGUF, .to = .Custom });
-        try conversions.append(.{ .from = .Custom, .to = .GGUF });
-        try conversions.append(.{ .from = .SafeTensors, .to = .GGUF });
-        try conversions.append(.{ .from = .SafeTensors, .to = .Custom });
+        try conversions.append(allocator, .{ .from = .GGUF, .to = .Custom });
+        try conversions.append(allocator, .{ .from = .Custom, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .SafeTensors, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .SafeTensors, .to = .Custom });
 
         // Experimental conversions (limited implementation)
-        try conversions.append(.{ .from = .PyTorch, .to = .GGUF });
-        try conversions.append(.{ .from = .ONNX, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .PyTorch, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .ONNX, .to = .GGUF });
 
-        return try conversions.toOwnedSlice();
+        return try conversions.toOwnedSlice(allocator);
     }
 };
 
@@ -731,7 +731,7 @@ pub const ConverterCLI = struct {
         }
 
         if (source_path == null or target_path == null) {
-            std.log.err("Source and target paths are required");
+            std.log.err("Source and target paths are required", .{});
             printUsage();
             return;
         }
@@ -755,7 +755,7 @@ pub const ConverterCLI = struct {
         });
 
         try converter.convert(source_path.?, target_path.?);
-        std.log.info("Conversion completed successfully!");
+        std.log.info("Conversion completed successfully!", .{});
     }
 
     fn printUsage() void {
@@ -785,7 +785,7 @@ pub const ConverterCLI = struct {
         std.debug.print(usage, .{});
     }
 
-    fn parseFormat(format_str: []const u8) ?ModelFormat {
+    pub fn parseFormat(format_str: []const u8) ?ModelFormat {
         if (std.mem.eql(u8, format_str, "gguf")) return .GGUF;
         if (std.mem.eql(u8, format_str, "safetensors")) return .SafeTensors;
         if (std.mem.eql(u8, format_str, "pytorch")) return .PyTorch;
@@ -795,7 +795,7 @@ pub const ConverterCLI = struct {
         return null;
     }
 
-    fn parseQuantization(quant_str: []const u8) ?QuantizationType {
+    pub fn parseQuantization(quant_str: []const u8) ?QuantizationType {
         if (std.mem.eql(u8, quant_str, "none")) return .None;
         if (std.mem.eql(u8, quant_str, "q4_0")) return .Q4_0;
         if (std.mem.eql(u8, quant_str, "q4_1")) return .Q4_1;
@@ -819,19 +819,19 @@ pub const ConverterCLI = struct {
         const bar_width = 30;
         const filled = @as(usize, @intFromFloat(progress * bar_width));
 
-        std.debug.print("\r[");
+        std.debug.print("\r[", .{});
         var i: usize = 0;
         while (i < bar_width) : (i += 1) {
             if (i < filled) {
-                std.debug.print("█");
+                std.debug.print("█", .{});
             } else {
-                std.debug.print("░");
+                std.debug.print("░", .{});
             }
         }
-        std.debug.print("] {d:5.1f}% {s}", .{ progress * 100, message });
+        std.debug.print("] {d:5.1}% {s}", .{ progress * 100, message });
 
         if (progress >= 1.0) {
-            std.debug.print("\n");
+            std.debug.print("\n", .{});
         }
     }
 };

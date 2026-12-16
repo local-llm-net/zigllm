@@ -28,9 +28,9 @@ const TensorError = @import("../foundation/tensor.zig").TensorError;
 pub const ActivationType = enum {
     ReLU,
     GELU,
-    SiLU,   // Also known as Swish
-    GLU,    // Gated Linear Unit
-    GeGLU,  // GELU-based Gated Linear Unit
+    SiLU, // Also known as Swish
+    GLU, // Gated Linear Unit
+    GeGLU, // GELU-based Gated Linear Unit
     SwiGLU, // SiLU-based Gated Linear Unit
     Tanh,
     Sigmoid,
@@ -191,10 +191,10 @@ pub fn glu(comptime T: type, input: Tensor(T), allocator: Allocator) TensorError
     // Split input into two halves and apply GLU
     const half_size = input.size / 2;
     for (0..half_size) |i| {
-        const a = input.data[i];                    // First half (content)
-        const b = input.data[i + half_size];        // Second half (gate)
-        const sigmoid_b = 1.0 / (1.0 + @exp(-b));  // Sigmoid of gate
-        result.data[i] = a * sigmoid_b;             // Gated output
+        const a = input.data[i]; // First half (content)
+        const b = input.data[i + half_size]; // Second half (gate)
+        const sigmoid_b = 1.0 / (1.0 + @exp(-b)); // Sigmoid of gate
+        result.data[i] = a * sigmoid_b; // Gated output
     }
 
     return result;
@@ -233,8 +233,8 @@ pub fn geglu(comptime T: type, input: Tensor(T), allocator: Allocator) TensorErr
 
     const half_size = input.size / 2;
     for (0..half_size) |i| {
-        const a = input.data[i];               // First half (content)
-        const b = input.data[i + half_size];   // Second half (gate)
+        const a = input.data[i]; // First half (content)
+        const b = input.data[i + half_size]; // Second half (gate)
 
         // Apply GELU to gate values
         const cubic_term = GELU_COEFF_A * b * b * b;
@@ -284,8 +284,8 @@ pub fn swiglu(comptime T: type, input: Tensor(T), allocator: Allocator) TensorEr
 
     const half_size = input.size / 2;
     for (0..half_size) |i| {
-        const a = input.data[i];               // First half (content)
-        const b = input.data[i + half_size];   // Second half (gate)
+        const a = input.data[i]; // First half (content)
+        const b = input.data[i + half_size]; // Second half (gate)
 
         // Apply SiLU to gate values
         const sigmoid_b = 1.0 / (1.0 + @exp(-b));
@@ -411,8 +411,8 @@ test "GELU activation function" {
     defer input.deinit();
 
     // Test key points
-    try input.set(&[_]usize{0}, 0.0);  // Should be exactly 0
-    try input.set(&[_]usize{1}, 1.0);  // Should be close to 0.841
+    try input.set(&[_]usize{0}, 0.0); // Should be exactly 0
+    try input.set(&[_]usize{1}, 1.0); // Should be close to 0.841
     try input.set(&[_]usize{2}, -1.0); // Should be close to -0.159
 
     var result = try gelu(f32, input, allocator);
@@ -468,8 +468,8 @@ test "GLU gating mechanism" {
     try input.set(&[_]usize{1}, 3.0);
 
     // Second half: gate values
-    try input.set(&[_]usize{2}, 0.0);  // sigmoid(0) = 0.5
-    try input.set(&[_]usize{3}, 5.0);  // sigmoid(5) ≈ 0.993
+    try input.set(&[_]usize{2}, 0.0); // sigmoid(0) = 0.5
+    try input.set(&[_]usize{3}, 5.0); // sigmoid(5) ≈ 0.993
 
     var result = try glu(f32, input, allocator);
     defer result.deinit();

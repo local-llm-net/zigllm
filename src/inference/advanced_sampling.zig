@@ -5,45 +5,55 @@ const Tensor = foundation.Tensor;
 
 /// Advanced sampling strategies beyond basic top-k/top-p
 pub const AdvancedSamplingType = enum {
-    Mirostat,        // Mirostat sampling (v1 and v2)
-    Typical,         // Typical sampling
-    TailFree,        // Tail-free sampling
-    LocallyTypical,  // Locally typical sampling
-    Classifier,      // Classifier-free guidance
-    Contrastive,     // Contrastive search
+    Mirostat, // Mirostat sampling (v1 and v2)
+    Typical, // Typical sampling
+    TailFree, // Tail-free sampling
+    LocallyTypical, // Locally typical sampling
+    Classifier, // Classifier-free guidance
+    Contrastive, // Contrastive search
 };
 
 /// Mirostat sampling parameters
 pub const MirostatConfig = struct {
     version: enum { V1, V2 },
-    tau: f32,           // Target entropy/perplexity
-    eta: f32,           // Learning rate for adjusting tau
-    epsilon: f32,       // Convergence threshold
+    tau: f32, // Target entropy/perplexity
+    eta: f32, // Learning rate for adjusting tau
+    epsilon: f32, // Convergence threshold
     max_iterations: u32, // Maximum adaptation iterations
 };
 
 /// Typical sampling configuration
 pub const TypicalConfig = struct {
-    mass: f32,          // Typical mass threshold (0.0-1.0)
-    min_tokens: u32,    // Minimum tokens to keep
+    mass: f32, // Typical mass threshold (0.0-1.0)
+    min_tokens: u32, // Minimum tokens to keep
 };
 
 /// Tail-free sampling configuration
 pub const TailFreeConfig = struct {
-    z: f32,             // Tail-free parameter (0.0-1.0)
-    min_tokens: u32,    // Minimum tokens to keep
+    z: f32, // Tail-free parameter (0.0-1.0)
+    min_tokens: u32, // Minimum tokens to keep
 };
 
 /// Locally typical sampling configuration
 pub const LocallyTypicalConfig = struct {
-    mass: f32,          // Local typical mass
+    mass: f32, // Local typical mass
     entropy_threshold: f32, // Entropy threshold for locality
+};
+
+/// A probability distribution over the vocabulary, owned by the sampler's
+/// allocator. Internal scratch type: callers pass logits as a `Tensor(f32)`.
+const Probabilities = struct {
+    data: []f32,
+
+    fn deinit(self: Probabilities, allocator: Allocator) void {
+        allocator.free(self.data);
+    }
 };
 
 /// Advanced sampling engine
 pub const AdvancedSampler = struct {
     allocator: Allocator,
-    rng: std.rand.DefaultPrng,
+    rng: std.Random.DefaultPrng,
 
     const Self = @This();
 
@@ -51,7 +61,7 @@ pub const AdvancedSampler = struct {
         const actual_seed = seed orelse @as(u64, @intCast(std.time.timestamp()));
         return Self{
             .allocator = allocator,
-            .rng = std.rand.DefaultPrng.init(actual_seed),
+            .rng = std.Random.DefaultPrng.init(actual_seed),
         };
     }
 
@@ -232,6 +242,11 @@ pub const AdvancedSampler = struct {
         const sorted_indices = try self.argsortDescending(probs.data);
         defer self.allocator.free(sorted_indices);
 
+        // With fewer than three candidates there is no tail to cut.
+        if (sorted_indices.len < 3) {
+            return self.sampleFromIndices(probs, sorted_indices);
+        }
+
         // Calculate second derivatives to find the tail
         const second_derivatives = try self.allocator.alloc(f32, sorted_indices.len);
         defer self.allocator.free(second_derivatives);
@@ -294,9 +309,9 @@ pub const AdvancedSampler = struct {
 
             // Local contribution considers both information content and local context
             local_contributions[i] = if (global_entropy > config.entropy_threshold)
-                @abs(information - global_entropy)  // High entropy: prefer typical
+                @abs(information - global_entropy) // High entropy: prefer typical
             else
-                information;  // Low entropy: prefer high information content
+                information; // Low entropy: prefer high information content
         }
 
         // Sort by local contribution (ascending for typical-like selection)
@@ -338,7 +353,7 @@ pub const AdvancedSampler = struct {
         defer self.allocator.free(contrastive_scores);
 
         for (top_k_indices, 0..) |idx, i| {
-            const likelihood_score = std.math.log(probs.data[idx]);
+            const likelihood_score = @log(probs.data[idx]);
 
             // Pseudo-diversity: penalize tokens similar to recent high-probability tokens
             var diversity_penalty: f32 = 0.0;
@@ -370,7 +385,7 @@ pub const AdvancedSampler = struct {
     // Helper functions
 
     /// Convert logits to probabilities using softmax
-    fn softmax(self: *Self, logits: Tensor(f32)) !Tensor(f32) {
+    fn softmax(self: *Self, logits: Tensor(f32)) !Probabilities {
         const result_data = try self.allocator.alloc(f32, logits.data.len);
 
         // Find maximum for numerical stability
@@ -391,11 +406,11 @@ pub const AdvancedSampler = struct {
             val.* /= sum;
         }
 
-        return Tensor(f32){ .data = result_data, .shape = logits.shape };
+        return .{ .data = result_data };
     }
 
     /// Select top-k indices by probability
-    fn selectTopK(self: *Self, probs: Tensor(f32), k: u32) ![]u32 {
+    fn selectTopK(self: *Self, probs: Probabilities, k: u32) ![]u32 {
         const indices = try self.argsortDescending(probs.data);
         defer self.allocator.free(indices);
 
@@ -436,7 +451,7 @@ pub const AdvancedSampler = struct {
             values: []const f32,
 
             pub fn lessThan(context: @This(), a: u32, b: u32) bool {
-                return context.values[a] > context.values[b];  // Note: reversed for descending
+                return context.values[a] > context.values[b]; // Note: reversed for descending
             }
         };
 
@@ -445,7 +460,7 @@ pub const AdvancedSampler = struct {
     }
 
     /// Sample from selected indices based on their probabilities
-    fn sampleFromIndices(self: *Self, probs: Tensor(f32), indices: []const u32) u32 {
+    fn sampleFromIndices(self: *Self, probs: Probabilities, indices: []const u32) u32 {
         // Calculate probability mass of selected tokens
         var total_mass: f32 = 0.0;
         for (indices) |idx| {
