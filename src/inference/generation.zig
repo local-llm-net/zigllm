@@ -252,20 +252,21 @@ pub const TextGenerator = struct {
     tokenizer: *SimpleTokenizer,
     /// Memory allocator
     allocator: Allocator,
-    /// Random number generator
-    rng: Random,
+    /// Random number generator state. Stored by value: a `std.Random` taken
+    /// from a stack-local PRNG would dangle once `init` returns.
+    prng: std.Random.DefaultPrng,
     /// Current generation configuration
     config: GenerationConfig,
 
     /// Initialize text generator
     pub fn init(model: *LLaMAModel, tokenizer: *SimpleTokenizer, allocator: Allocator, seed: ?u64) TextGenerator {
-        var prng = std.rand.DefaultPrng.init(seed orelse @as(u64, @intCast(std.time.milliTimestamp())));
+        const prng = std.Random.DefaultPrng.init(seed orelse @as(u64, @intCast(std.time.milliTimestamp())));
 
         return TextGenerator{
             .model = model,
             .tokenizer = tokenizer,
             .allocator = allocator,
-            .rng = prng.random(),
+            .prng = prng,
             .config = GenerationConfig.balanced(),
         };
     }
@@ -277,8 +278,7 @@ pub const TextGenerator = struct {
 
         // Update RNG seed if provided
         if (config.seed) |seed| {
-            var prng = std.rand.DefaultPrng.init(seed);
-            self.rng = prng.random();
+            self.prng = std.Random.DefaultPrng.init(seed);
         }
     }
 
@@ -553,7 +553,7 @@ pub const TextGenerator = struct {
 
     /// Sample from probability distribution
     fn sampleFromDistribution(self: *TextGenerator, token_probs: []const TokenProb) TokenProb {
-        const rand_val = self.rng.float(f32);
+        const rand_val = self.prng.random().float(f32);
         var cumulative: f32 = 0.0;
 
         for (token_probs) |token_prob| {
