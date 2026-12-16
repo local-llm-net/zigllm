@@ -2,6 +2,8 @@
 
 **Learn how LLMs work by building one in Zig -- from tensors to text generation.**
 
+**New here? [Take the course](course/README.md): build an LLM in Zig in 6 lessons, with exercises your build checks.**
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![CI](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml/badge.svg)](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml)
 [![Zig](https://img.shields.io/badge/Zig-0.15.2-f7a41d?logo=zig&logoColor=white)](https://ziglang.org/download/#release-0.15.2)

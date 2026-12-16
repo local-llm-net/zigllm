@@ -23,6 +23,15 @@ zig build examples             # builds examples/ into zig-out/bin/examples/
 zig build bench -Doptimize=ReleaseFast
 ```
 
+The course in `course/` has its own steps, outside `zig build test`:
+
+```bash
+zig build course-solutions     # every lesson's tests against course/solutions/ (run in CI)
+zig build course-lesson-1      # lesson 1 tests against course/exercises/ (fail until solved)
+```
+
+Keep the stubs in `course/exercises/lessonNN.zig` unsolved. If you change a library API the course uses, update the lessons' source references and `course/solutions/` too.
+
 Tests and examples import the library as `@import("zigllm")`; new test files go in the `test_files` list in `build.zig`, new examples in `example_files`.
 
 Known gaps:
