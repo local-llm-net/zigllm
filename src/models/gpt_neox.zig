@@ -170,7 +170,6 @@ pub const GPTNeoXAttention = struct {
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, config: GPTNeoXConfig) !GPTNeoXAttention {
-        const head_dim = config.n_embd / config.n_head;
         const qkv_size = 3 * config.n_embd; // Q, K, V combined
 
         return GPTNeoXAttention{
@@ -365,7 +364,7 @@ pub const GPTNeoXModel = struct {
             layers[i] = try GPTNeoXLayer.init(allocator, config);
         }
 
-        var embed_in = try Tensor.random(allocator, &[_]u32{ config.vocab_size, config.n_embd });
+        const embed_in = try Tensor.random(allocator, &[_]u32{ config.vocab_size, config.n_embd });
 
         return GPTNeoXModel{
             .config = config,
@@ -396,7 +395,7 @@ pub const GPTNeoXModel = struct {
         // Pass through transformer layers
         var current = x;
         for (self.layers) |*layer| {
-            var next = try layer.forward(&current, position);
+            const next = try layer.forward(&current, position);
             if (current.data.ptr != x.data.ptr) {
                 current.deinit();
             }

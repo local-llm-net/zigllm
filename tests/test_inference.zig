@@ -9,38 +9,38 @@ const testing = std.testing;
 const math = std.math;
 
 // Import inference components
-const GenerationConfig = @import("../src/inference/generation.zig").GenerationConfig;
-const SamplingStrategy = @import("../src/inference/generation.zig").SamplingStrategy;
-const GenerationResult = @import("../src/inference/generation.zig").GenerationResult;
-const StopReason = @import("../src/inference/generation.zig").StopReason;
-const GenerationStats = @import("../src/inference/generation.zig").GenerationStats;
-const TokenProb = @import("../src/inference/generation.zig").TokenProb;
+const GenerationConfig = @import("zigllm").inference.generation.GenerationConfig;
+const SamplingStrategy = @import("zigllm").inference.generation.SamplingStrategy;
+const GenerationResult = @import("zigllm").inference.generation.GenerationResult;
+const StopReason = @import("zigllm").inference.generation.StopReason;
+const GenerationStats = @import("zigllm").inference.generation.GenerationStats;
+const TokenProb = @import("zigllm").inference.generation.TokenProb;
 
-const KVCacheEntry = @import("../src/inference/kv_cache.zig").KVCacheEntry;
-const LayerKVCache = @import("../src/inference/kv_cache.zig").LayerKVCache;
-const ModelKVCache = @import("../src/inference/kv_cache.zig").ModelKVCache;
-const CacheStrategy = @import("../src/inference/kv_cache.zig").CacheStrategy;
-const CacheStats = @import("../src/inference/kv_cache.zig").CacheStats;
+const KVCacheEntry = @import("zigllm").inference.kv_cache.KVCacheEntry;
+const LayerKVCache = @import("zigllm").inference.kv_cache.LayerKVCache;
+const ModelKVCache = @import("zigllm").inference.kv_cache.ModelKVCache;
+const CacheStrategy = @import("zigllm").inference.kv_cache.CacheStrategy;
+const CacheStats = @import("zigllm").inference.kv_cache.CacheStats;
 
-const StreamingConfig = @import("../src/inference/streaming.zig").StreamingConfig;
-const TokenChunk = @import("../src/inference/streaming.zig").TokenChunk;
-const StreamStatus = @import("../src/inference/streaming.zig").StreamStatus;
+const StreamingConfig = @import("zigllm").inference.streaming.StreamingConfig;
+const TokenChunk = @import("zigllm").inference.streaming.TokenChunk;
+const StreamStatus = @import("zigllm").inference.streaming.StreamStatus;
 
-const BatchConfig = @import("../src/inference/batching.zig").BatchConfig;
-const BatchingStrategy = @import("../src/inference/batching.zig").BatchingStrategy;
-const RequestPriority = @import("../src/inference/batching.zig").RequestPriority;
-const BatchStats = @import("../src/inference/batching.zig").BatchStats;
-const BatchResult = @import("../src/inference/batching.zig").BatchResult;
+const BatchConfig = @import("zigllm").inference.batching.BatchConfig;
+const BatchingStrategy = @import("zigllm").inference.batching.BatchingStrategy;
+const RequestPriority = @import("zigllm").inference.batching.RequestPriority;
+const BatchStats = @import("zigllm").inference.batching.BatchStats;
+const BatchResult = @import("zigllm").inference.batching.BatchResult;
 
-const Profiler = @import("../src/inference/profiling.zig").Profiler;
-const PerformanceStats = @import("../src/inference/profiling.zig").PerformanceStats;
-const MeasurementPoint = @import("../src/inference/profiling.zig").MeasurementPoint;
-const BenchmarkConfig = @import("../src/inference/profiling.zig").BenchmarkConfig;
-const ThroughputMetrics = @import("../src/inference/profiling.zig").ThroughputMetrics;
+const Profiler = @import("zigllm").inference.profiling.Profiler;
+const PerformanceStats = @import("zigllm").inference.profiling.PerformanceStats;
+const MeasurementPoint = @import("zigllm").inference.profiling.MeasurementPoint;
+const BenchmarkConfig = @import("zigllm").inference.profiling.BenchmarkConfig;
+const ThroughputMetrics = @import("zigllm").inference.profiling.ThroughputMetrics;
 
-const TokenId = @import("../src/models/tokenizer.zig").TokenId;
-const ModelConfig = @import("../src/models/config.zig").ModelConfig;
-const Tensor = @import("../src/foundation/tensor.zig").Tensor;
+const TokenId = @import("zigllm").models.tokenizer.TokenId;
+const ModelConfig = @import("zigllm").models.config.ModelConfig;
+const Tensor = @import("zigllm").foundation.tensor.Tensor;
 
 // ===================== Generation Tests =====================
 

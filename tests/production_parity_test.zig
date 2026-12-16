@@ -2,14 +2,14 @@ const std = @import("std");
 const testing = std.testing;
 
 // Import all our advanced modules
-const k_quant = @import("../src/linear_algebra/k_quantization.zig");
-const iq_quant = @import("../src/linear_algebra/iq_quantization.zig");
-const gpt2 = @import("../src/models/gpt2.zig");
-const mistral = @import("../src/models/mistral.zig");
-const advanced_sampling = @import("../src/inference/advanced_sampling.zig");
-const grammar_constraints = @import("../src/inference/grammar_constraints.zig");
-const memory_mapping = @import("../src/foundation/memory_mapping.zig");
-const foundation = @import("../src/foundation/tensor.zig");
+const k_quant = @import("zigllm").linear_algebra.k_quantization;
+const iq_quant = @import("zigllm").linear_algebra.iq_quantization;
+const gpt2 = @import("zigllm").models.gpt2;
+const mistral = @import("zigllm").models.mistral;
+const advanced_sampling = @import("zigllm").inference.advanced_sampling;
+const grammar_constraints = @import("zigllm").inference.grammar_constraints;
+const memory_mapping = @import("zigllm").foundation.memory_mapping;
+const foundation = @import("zigllm").foundation.tensor;
 
 const Tensor = foundation.Tensor;
 

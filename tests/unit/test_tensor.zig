@@ -9,8 +9,8 @@
 
 const std = @import("std");
 const testing = std.testing;
-const Tensor = @import("../../src/foundation/tensor.zig").Tensor;
-const TensorError = @import("../../src/foundation/tensor.zig").TensorError;
+const Tensor = @import("zigllm").foundation.tensor.Tensor;
+const TensorError = @import("zigllm").foundation.tensor.TensorError;
 
 // Test groups organized by functionality
 
@@ -259,13 +259,14 @@ test "error handling - comprehensive coverage" {
 
     try testing.expectError(TensorError.IncompatibleShapes, c.matmul(d, allocator));
 
-    // Non-2D matrices for matmul
+    // Unsupported ranks for matmul. 3D @ 2D is supported as a batched matmul
+    // ([batch, m, n] @ [n, p]), but 2D @ 3D is not.
     var e = try Tensor(f32).init(allocator, &[_]usize{ 2, 3, 4 });
     defer e.deinit();
     var f = try Tensor(f32).init(allocator, &[_]usize{ 4, 2 });
     defer f.deinit();
 
-    try testing.expectError(TensorError.IncompatibleShapes, e.matmul(f, allocator));
+    try testing.expectError(TensorError.IncompatibleShapes, f.matmul(e, allocator));
 }
 
 // ============================================================================

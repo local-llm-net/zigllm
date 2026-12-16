@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const testing = std.testing;
-const gguf = @import("../src/foundation/gguf_format.zig");
+const gguf = @import("zigllm").foundation.gguf_format;
 
 test "GGUF type size calculation" {
     try testing.expect(gguf.GGUFType.uint8.size() == 1);
@@ -412,4 +412,4 @@ test "memory management and cleanup" {
     // Primitive types should be no-op for cleanup
     var int_value = gguf.GGUFValue{ .uint32 = 42 };
     int_value.deinit(allocator); // Should be safe
-};
+}

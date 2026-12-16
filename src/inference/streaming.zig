@@ -376,25 +376,25 @@ pub const StreamingGenerator = struct {
     pub fn collectAll(self: *StreamingGenerator, prompt: []const u8) ![]TokenChunk {
         try self.startStreaming(prompt);
 
-        var chunks = ArrayList(TokenChunk).init(self.allocator);
+        var chunks: ArrayList(TokenChunk) = .empty;
         errdefer {
             for (chunks.items) |chunk| {
                 if (chunk.text) |text| {
                     self.allocator.free(text);
                 }
             }
-            chunks.deinit();
+            chunks.deinit(self.allocator);
         }
 
         while (self.is_streaming) {
             if (self.nextChunk()) |chunk| {
-                try chunks.append(chunk);
+                try chunks.append(self.allocator, chunk);
             } else if (self.status.stop_reason != null) {
                 break;
             }
         }
 
-        return try chunks.toOwnedSlice();
+        return try chunks.toOwnedSlice(self.allocator);
     }
 
     /// Get current stream status

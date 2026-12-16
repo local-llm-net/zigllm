@@ -527,4 +527,4 @@ fn atomicWork(work_item: *threading.WorkItem) void {
 
     // Add some processing time
     threading.ThreadingUtils.sleep(50); // 50ms of "work"
-};
+}

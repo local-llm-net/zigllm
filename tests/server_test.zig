@@ -1,6 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
-const http_server = @import("../src/server/http_server.zig");
+const http_server = @import("zigllm").server.http_server;
 
 test "HTTP server configuration" {
     const config = http_server.ServerConfig{

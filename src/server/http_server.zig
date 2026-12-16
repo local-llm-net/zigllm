@@ -279,7 +279,6 @@ pub const ZigLlamaServer = struct {
 
     /// Health check endpoint
     fn handleHealth(self: *Self, response: *http.Server.Response) !void {
-        _ = self;
 
         const health_response =
             \\{"status":"healthy","service":"zigllama","version":"1.0.0"}
@@ -418,7 +417,6 @@ pub const ZigLlamaServer = struct {
     /// Generate text using configured sampling strategy
     fn generateText(self: *Self, prompt: []const u8, request: ChatCompletionRequest) !GenerationResult {
         // Create sampling configuration based on request
-        var sampler = advanced_sampling.SamplingCoordinator.init(self.allocator, null);
 
         // Use advanced sampling if specified
         if (request.sampling_strategy) |strategy| {
@@ -543,6 +541,7 @@ pub const ZigLlamaServer = struct {
 
     /// Send streaming chat response
     fn sendStreamingChatResponse(self: *Self, response: *http.Server.Response, request: ChatCompletionRequest, result: GenerationResult) !void {
+        _ = self;
         _ = request;
         _ = result;
 
@@ -597,6 +596,7 @@ pub const ZigLlamaServer = struct {
     }
 
     fn sendStreamingCompletionResponse(self: *Self, response: *http.Server.Response, request: CompletionRequest, result: GenerationResult) !void {
+        _ = self;
         _ = request;
         _ = result;
 
@@ -658,8 +658,8 @@ pub const ZigLlamaServer = struct {
 
     /// Extract request body as string
     fn extractRequestBody(self: *Self, request: *http.Server.Request) ![]u8 {
-        var body = std.ArrayList(u8).init(self.allocator);
-        defer body.deinit();
+        var body: std.ArrayList(u8) = .empty;
+        defer body.deinit(self.allocator);
 
         var buffer: [4096]u8 = undefined;
         while (true) {
@@ -668,10 +668,10 @@ pub const ZigLlamaServer = struct {
                 else => return err,
             };
             if (bytes_read == 0) break;
-            try body.appendSlice(buffer[0..bytes_read]);
+            try body.appendSlice(self.allocator, buffer[0..bytes_read]);
         }
 
-        return try body.toOwnedSlice();
+        return try body.toOwnedSlice(self.allocator);
     }
 
     /// Generate unique request ID

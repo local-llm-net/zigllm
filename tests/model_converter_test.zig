@@ -1,6 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
-const model_converter = @import("../src/tools/model_converter.zig");
+const model_converter = @import("zigllm").tools.model_converter;
 const ModelFormat = model_converter.ModelFormat;
 const ConversionConfig = model_converter.ConversionConfig;
 const ModelConverter = model_converter.ModelConverter;

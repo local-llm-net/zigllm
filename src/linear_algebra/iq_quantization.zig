@@ -100,7 +100,7 @@ pub const IQuantizer = struct {
         }
 
         // Add second-order importance (Hessian approximation)
-        for (weights, 0..) |weight, i| {
+        for (weights, 0..) |_, i| {
             if (i > 1) {
                 const second_derivative = @abs(weights[i] - 2 * weights[i - 1] + weights[i - 2]);
                 importance_scores[i] += second_derivative * 0.3;
@@ -196,7 +196,6 @@ pub const IQuantizer = struct {
 
                 // Store importance levels
                 const importance_byte_idx = i / 16;
-                const importance_bit_pos = (i % 16) / 2;
                 const quantized_importance = @min(15, @as(u8, @intFromFloat(importance * 15.0)));
 
                 if (importance_byte_idx < block_ptr.importance.len) {
@@ -363,7 +362,6 @@ pub const IQuantizer = struct {
 
                 // Pack 3-bit values (8 values in 3 bytes)
                 const byte_group = bit_idx / 24; // Each group of 8 values takes 3 bytes
-                const value_in_group = (bit_idx % 24) / 3;
                 const bit_offset = (bit_idx % 24) % 3;
 
                 if (byte_group * 3 + bit_offset / 8 < block_ptr.qs.len) {
@@ -592,6 +590,7 @@ pub const IQuantizer = struct {
     }
 
     fn dequantizeIQ2(self: Self, data: []const u8, shape: []const usize) !Tensor(f32) {
+        _ = data;
         // Similar implementation pattern as IQ1 but for 2-bit values
         // Implementation details omitted for brevity
         return try self.createDefaultTensor(shape);

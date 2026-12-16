@@ -238,7 +238,6 @@ pub const FalconLayer = struct {
     }
 
     fn addTensors(self: *Self, a: Tensor(f32), b: Tensor(f32)) !Tensor(f32) {
-        _ = self;
         // Simplified tensor addition - in practice would use optimized SIMD operations
         if (a.shape.len != b.shape.len) return error.ShapeMismatch;
         for (a.shape, 0..) |dim_a, i| {

@@ -254,7 +254,7 @@ pub const ThreadPool = struct {
     pub fn init(allocator: std.mem.Allocator, config: ThreadPoolConfig) !ThreadPool {
         const topology = CpuTopology.detect();
 
-        var workers = try allocator.alloc(Worker, config.num_threads);
+        const workers = try allocator.alloc(Worker, config.num_threads);
         errdefer allocator.free(workers);
 
         var pool = ThreadPool{

@@ -190,7 +190,7 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                var sum_vec = @splat(simd_width, @as(f32, 0.0));
+                var sum_vec: Vec = @splat(0.0);
 
                 while (i < simd_end) {
                     const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
@@ -226,7 +226,7 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                const alpha_vec = @splat(simd_width, alpha);
+                const alpha_vec: Vec = @splat(alpha);
 
                 while (i < simd_end) {
                     const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
@@ -256,7 +256,7 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                const alpha_vec = @splat(simd_width, alpha);
+                const alpha_vec: Vec = @splat(alpha);
 
                 while (i < simd_end) {
                     const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
@@ -284,7 +284,7 @@ pub const GenericBlas = struct {
         if (comptime std.simd.suggestVectorLength(f32)) |vec_len| {
             if (vec_len >= simd_width) {
                 const Vec = @Vector(simd_width, f32);
-                var sum_vec = @splat(simd_width, @as(f32, 0.0));
+                var sum_vec: Vec = @splat(0.0);
 
                 while (i < simd_end) {
                     const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
@@ -492,7 +492,7 @@ pub const BlasManager = struct {
                 var openblas = try OpenBlas.init(allocator, config);
                 break :blk openblas.interface();
             },
-            .mkl, .accelerate, .atlas => {
+            .mkl, .accelerate, .atlas => blk: {
                 // For now, fall back to generic for unsupported libraries
                 std.log.warn("BLAS library {} not yet implemented, falling back to generic", .{config.library});
                 var generic_blas = try GenericBlas.init(allocator, config);
@@ -741,7 +741,7 @@ pub const BlasUtils = struct {
 
                 if (!available) continue;
 
-                var config = BlasConfig{
+                const config = BlasConfig{
                     .library = lib,
                     .num_threads = 4,
                 };

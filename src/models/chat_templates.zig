@@ -94,50 +94,50 @@ pub const ChatTemplate = struct {
 
     /// Apply template to conversation
     pub fn apply(self: Self, messages: []const ChatMessage, allocator: Allocator) ![]u8 {
-        var result = std.ArrayList(u8).init(allocator);
-        defer result.deinit();
+        var result: std.ArrayList(u8) = .empty;
+        defer result.deinit(allocator);
 
         // Add BOS token
-        try result.appendSlice(self.bos_token);
+        try result.appendSlice(allocator, self.bos_token);
 
         var system_message: ?ChatMessage = null;
-        var conversation_messages = std.ArrayList(ChatMessage).init(allocator);
-        defer conversation_messages.deinit();
+        var conversation_messages: std.ArrayList(ChatMessage) = .empty;
+        defer conversation_messages.deinit(allocator);
 
         // Separate system message from conversation
         for (messages) |message| {
             if (std.mem.eql(u8, message.role, "system")) {
                 system_message = message;
             } else {
-                try conversation_messages.append(message);
+                try conversation_messages.append(allocator, message);
             }
         }
 
         // Add system message if present
         if (system_message) |sys_msg| {
-            try result.appendSlice(self.system_prefix);
-            try result.appendSlice(sys_msg.content);
-            try result.appendSlice(self.system_suffix);
+            try result.appendSlice(allocator, self.system_prefix);
+            try result.appendSlice(allocator, sys_msg.content);
+            try result.appendSlice(allocator, self.system_suffix);
             if (conversation_messages.items.len > 0) {
-                try result.appendSlice(self.separator);
+                try result.appendSlice(allocator, self.separator);
             }
         }
 
         // Add conversation messages
         for (conversation_messages.items, 0..) |message, i| {
             if (std.mem.eql(u8, message.role, "user")) {
-                try result.appendSlice(self.user_prefix);
-                try result.appendSlice(message.content);
-                try result.appendSlice(self.user_suffix);
+                try result.appendSlice(allocator, self.user_prefix);
+                try result.appendSlice(allocator, message.content);
+                try result.appendSlice(allocator, self.user_suffix);
             } else if (std.mem.eql(u8, message.role, "assistant")) {
-                try result.appendSlice(self.assistant_prefix);
-                try result.appendSlice(message.content);
-                try result.appendSlice(self.assistant_suffix);
+                try result.appendSlice(allocator, self.assistant_prefix);
+                try result.appendSlice(allocator, message.content);
+                try result.appendSlice(allocator, self.assistant_suffix);
             }
 
             // Add separator between messages (but not after the last one)
             if (i < conversation_messages.items.len - 1) {
-                try result.appendSlice(self.separator);
+                try result.appendSlice(allocator, self.separator);
             }
         }
 
@@ -145,12 +145,12 @@ pub const ChatTemplate = struct {
         if (self.add_generation_prompt and conversation_messages.items.len > 0) {
             const last_message = conversation_messages.items[conversation_messages.items.len - 1];
             if (std.mem.eql(u8, last_message.role, "user")) {
-                try result.appendSlice(self.separator);
-                try result.appendSlice(self.assistant_prefix);
+                try result.appendSlice(allocator, self.separator);
+                try result.appendSlice(allocator, self.assistant_prefix);
             }
         }
 
-        return try result.toOwnedSlice();
+        return try result.toOwnedSlice(allocator);
     }
 
     /// Get stop sequences for this template
@@ -495,7 +495,8 @@ pub const ChatTemplateManager = struct {
 
     /// List available templates
     pub fn listTemplates(self: *Self, allocator: Allocator) ![]TemplateType {
-        var template_list = std.ArrayList(TemplateType).init(allocator);
+        _ = self;
+        var template_list: std.ArrayList(TemplateType) = .empty;
 
         const all_templates = [_]TemplateType{
             .Llama2, .CodeLlama, .Llama3, .Mistral, .ChatML,
@@ -503,10 +504,10 @@ pub const ChatTemplateManager = struct {
         };
 
         for (all_templates) |template_type| {
-            try template_list.append(template_type);
+            try template_list.append(allocator, template_type);
         }
 
-        return try template_list.toOwnedSlice();
+        return try template_list.toOwnedSlice(allocator);
     }
 };
 
@@ -564,25 +565,26 @@ pub const ChatTemplateUtils = struct {
     /// Truncate conversation to fit context window
     pub fn truncateConversation(messages: []const ChatMessage, max_tokens: usize,
                                allocator: Allocator, template: ChatTemplate) ![]ChatMessage {
-        var result = std.ArrayList(ChatMessage).init(allocator);
-        defer result.deinit();
+                                   _ = template;
+        var result: std.ArrayList(ChatMessage) = .empty;
+        defer result.deinit(allocator);
 
         var system_message: ?ChatMessage = null;
-        var conversation_messages = std.ArrayList(ChatMessage).init(allocator);
-        defer conversation_messages.deinit();
+        var conversation_messages: std.ArrayList(ChatMessage) = .empty;
+        defer conversation_messages.deinit(allocator);
 
         // Separate system and conversation messages
         for (messages) |message| {
             if (std.mem.eql(u8, message.role, "system")) {
                 system_message = message;
             } else {
-                try conversation_messages.append(message);
+                try conversation_messages.append(allocator, message);
             }
         }
 
         // Always include system message if present
         if (system_message) |sys_msg| {
-            try result.append(sys_msg);
+            try result.append(allocator, sys_msg);
         }
 
         // Add conversation messages from the end until we hit token limit
@@ -605,9 +607,9 @@ pub const ChatTemplateUtils = struct {
         // Add remaining messages in correct order
         const start_idx = if (i == 0) 0 else i + 1;
         for (conversation_messages.items[start_idx..]) |message| {
-            try result.append(message);
+            try result.append(allocator, message);
         }
 
-        return try result.toOwnedSlice();
+        return try result.toOwnedSlice(allocator);
     }
 };

@@ -265,7 +265,7 @@ pub const GGUFReader = struct {
             .allocator = allocator,
             .header = undefined,
             .metadata = HashMap([]const u8, GGUFValue, StringContext, std.hash_map.default_max_load_percentage).init(allocator),
-            .tensors = ArrayList(GGUFTensorInfo).init(allocator),
+            .tensors = .empty,
             .alignment = 32, // Default alignment
             .data_offset = 0,
         };
@@ -291,7 +291,7 @@ pub const GGUFReader = struct {
         for (self.tensors.items) |tensor_info| {
             tensor_info.deinit(self.allocator);
         }
-        self.tensors.deinit();
+        self.tensors.deinit(self.allocator);
 
         self.file.close();
     }
@@ -370,7 +370,7 @@ pub const GGUFReader = struct {
                 .offset = offset,
             };
 
-            try self.tensors.append(tensor_info);
+            try self.tensors.append(self.allocator, tensor_info);
         }
 
         // Calculate data offset (aligned)
@@ -414,24 +414,24 @@ pub const GGUFReader = struct {
                 if (element_type == .STRING) {
                     // For string arrays, read each length-prefixed string and
                     // store them concatenated with u64 length prefixes
-                    var string_data = ArrayList(u8).init(self.allocator);
-                    errdefer string_data.deinit();
+                    var string_data: ArrayList(u8) = .empty;
+                    errdefer string_data.deinit(self.allocator);
 
                     for (0..@as(usize, @intCast(length))) |_| {
                         const str_len = try reader.readIntLittle(u64);
                         // Write length prefix
                         const len_bytes = std.mem.asBytes(&str_len);
-                        try string_data.appendSlice(len_bytes);
+                        try string_data.appendSlice(self.allocator, len_bytes);
                         // Read and store string data
                         const old_len = string_data.items.len;
-                        try string_data.resize(old_len + @as(usize, @intCast(str_len)));
+                        try string_data.resize(self.allocator, old_len + @as(usize, @intCast(str_len)));
                         _ = try reader.readAll(string_data.items[old_len..]);
                     }
 
                     return GGUFValue{ .ARRAY = GGUFArray{
                         .element_type = element_type,
                         .length = length,
-                        .data = try string_data.toOwnedSlice(),
+                        .data = try string_data.toOwnedSlice(self.allocator),
                     } };
                 }
 
@@ -805,18 +805,18 @@ test "GGUF string array reading" {
     const allocator = testing.allocator;
 
     // Build a string array manually: two strings "hello" and "world"
-    var data = ArrayList(u8).init(allocator);
-    defer data.deinit();
+    var data: ArrayList(u8) = .empty;
+    defer data.deinit(allocator);
 
     // String 1: "hello" (length=5)
     const len1: u64 = 5;
-    try data.appendSlice(std.mem.asBytes(&len1));
-    try data.appendSlice("hello");
+    try data.appendSlice(allocator, std.mem.asBytes(&len1));
+    try data.appendSlice(allocator, "hello");
 
     // String 2: "world" (length=5)
     const len2: u64 = 5;
-    try data.appendSlice(std.mem.asBytes(&len2));
-    try data.appendSlice("world");
+    try data.appendSlice(allocator, std.mem.asBytes(&len2));
+    try data.appendSlice(allocator, "world");
 
     const arr = GGUFArray{
         .element_type = .STRING,

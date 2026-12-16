@@ -27,19 +27,19 @@ pub const JSONConstraint = struct {
 
     /// Create constraint for structured data
     pub fn createStructured(allocator: Allocator, fields: []const []const u8) !JSONConstraint {
-        var schema = std.ArrayList(u8).init(allocator);
-        defer schema.deinit();
+        var schema: std.ArrayList(u8) = .empty;
+        defer schema.deinit(allocator);
 
-        try schema.appendSlice("{\"type\":\"object\",\"properties\":{");
+        try schema.appendSlice(allocator, "{\"type\":\"object\",\"properties\":{");
 
         for (fields, 0..) |field, i| {
-            if (i > 0) try schema.appendSlice(",");
-            try schema.appendSlice("\"");
-            try schema.appendSlice(field);
-            try schema.appendSlice("\":{\"type\":\"string\"}");
+            if (i > 0) try schema.appendSlice(allocator, ",");
+            try schema.appendSlice(allocator, "\"");
+            try schema.appendSlice(allocator, field);
+            try schema.appendSlice(allocator, "\":{\"type\":\"string\"}");
         }
 
-        try schema.appendSlice("}}");
+        try schema.appendSlice(allocator, "}}");
 
         const schema_owned = try allocator.dupe(u8, schema.items);
 
@@ -133,7 +133,7 @@ pub const GrammarState = struct {
         return Self{
             .constraint_type = constraint_type,
             .current_position = 0,
-            .stack = std.ArrayList([]const u8).init(allocator),
+            .stack = .empty,
             .context = std.StringHashMap(bool).init(allocator),
             .partial_match = &[_]u8{},
             .allocator = allocator,
@@ -141,7 +141,7 @@ pub const GrammarState = struct {
     }
 
     pub fn deinit(self: *Self) void {
-        self.stack.deinit();
+        self.stack.deinit(self.allocator);
         self.context.deinit();
         if (self.partial_match.len > 0) {
             self.allocator.free(self.partial_match);
@@ -183,12 +183,22 @@ pub const GrammarState = struct {
             }
 
             switch (char) {
-                '\\' => if (in_string) escaped = true,
+                '\\' => {
+                    if (in_string) escaped = true;
+                },
                 '"' => in_string = !in_string,
-                '{' => if (!in_string) brace_count += 1,
-                '}' => if (!in_string) brace_count -= 1,
-                '[' => if (!in_string) bracket_count += 1,
-                ']' => if (!in_string) bracket_count -= 1,
+                '{' => {
+                    if (!in_string) brace_count += 1;
+                },
+                '}' => {
+                    if (!in_string) brace_count -= 1;
+                },
+                '[' => {
+                    if (!in_string) bracket_count += 1;
+                },
+                ']' => {
+                    if (!in_string) bracket_count -= 1;
+                },
                 else => {},
             }
 
@@ -213,8 +223,8 @@ pub const GrammarState = struct {
 
     fn isValidXMLState(self: *Self) bool {
         // Simplified XML validation
-        var tag_stack = std.ArrayList([]const u8).init(self.allocator);
-        defer tag_stack.deinit();
+        var tag_stack: std.ArrayList([]const u8) = .empty;
+        defer tag_stack.deinit(self.allocator);
 
         // Basic XML tag matching (simplified)
         var i: usize = 0;
@@ -353,7 +363,7 @@ pub const GrammarConstrainedSampler = struct {
 
     fn getValidTokens(self: *Self, probs: Tensor(f32), grammar_state: *GrammarState,
                      tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -364,16 +374,16 @@ pub const GrammarConstrainedSampler = struct {
 
             // Test if token maintains grammar validity
             if (try self.wouldTokenBeValid(token_text, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
     fn getJSONValidTokens(self: *Self, probs: Tensor(f32), constraint: JSONConstraint,
                          grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -381,16 +391,16 @@ pub const GrammarConstrainedSampler = struct {
             defer self.allocator.free(token_text);
 
             if (try self.wouldTokenBeValidJSON(token_text, constraint, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
     fn getRegexValidTokens(self: *Self, probs: Tensor(f32), constraint: RegexConstraint,
                           grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -398,16 +408,16 @@ pub const GrammarConstrainedSampler = struct {
             defer self.allocator.free(token_text);
 
             if (try self.wouldTokenBeValidRegex(token_text, constraint, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
     fn getCFGValidTokens(self: *Self, probs: Tensor(f32), constraint: CFGConstraint,
                         grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -415,11 +425,11 @@ pub const GrammarConstrainedSampler = struct {
             defer self.allocator.free(token_text);
 
             if (try self.wouldTokenBeValidCFG(token_text, constraint, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
     fn getTokenText(self: *Self, token_id: u32, tokenizer: anytype) ![]u8 {
@@ -462,6 +472,7 @@ pub const GrammarConstrainedSampler = struct {
     }
 
     fn sampleMostLikely(self: *Self, probs: Tensor(f32)) u32 {
+        _ = self;
         var max_prob: f32 = 0.0;
         var max_idx: u32 = 0;
 
@@ -525,8 +536,8 @@ pub const StructuredGenerator = struct {
         var grammar_state = GrammarState.init(self.allocator, .JSON);
         defer grammar_state.deinit();
 
-        var result = std.ArrayList(u8).init(self.allocator);
-        defer result.deinit();
+        var result: std.ArrayList(u8) = .empty;
+        defer result.deinit(self.allocator);
 
         for (0..max_tokens) |_| {
             // Get model logits (would need actual model interface)
@@ -542,7 +553,7 @@ pub const StructuredGenerator = struct {
             const token_text = try self.sampler.getTokenText(token_id, model.tokenizer);
             defer self.allocator.free(token_text);
 
-            try result.appendSlice(token_text);
+            try result.appendSlice(self.allocator, token_text);
             try grammar_state.updateWithToken(token_text);
 
             // Check if we have a complete valid JSON
@@ -551,7 +562,7 @@ pub const StructuredGenerator = struct {
             }
         }
 
-        return result.toOwnedSlice();
+        return result.toOwnedSlice(self.allocator);
     }
 
     /// Generate text matching a regular expression
@@ -565,8 +576,8 @@ pub const StructuredGenerator = struct {
         var grammar_state = GrammarState.init(self.allocator, .RegexPattern);
         defer grammar_state.deinit();
 
-        var result = std.ArrayList(u8).init(self.allocator);
-        defer result.deinit();
+        var result: std.ArrayList(u8) = .empty;
+        defer result.deinit(self.allocator);
 
         for (0..max_tokens) |_| {
             const logits = try model.getLogits();
@@ -579,7 +590,7 @@ pub const StructuredGenerator = struct {
             const token_text = try self.sampler.getTokenText(token_id, model.tokenizer);
             defer self.allocator.free(token_text);
 
-            try result.appendSlice(token_text);
+            try result.appendSlice(self.allocator, token_text);
             try grammar_state.updateWithToken(token_text);
 
             // Check if pattern is complete (simplified)
@@ -588,7 +599,7 @@ pub const StructuredGenerator = struct {
             }
         }
 
-        return result.toOwnedSlice();
+        return result.toOwnedSlice(self.allocator);
     }
 
     fn isCompleteJSON(self: *Self, text: []const u8) bool {
@@ -605,10 +616,16 @@ pub const StructuredGenerator = struct {
             }
 
             switch (char) {
-                '\\' => if (in_string) escaped = true,
+                '\\' => {
+                    if (in_string) escaped = true;
+                },
                 '"' => in_string = !in_string,
-                '{' => if (!in_string) brace_count += 1,
-                '}' => if (!in_string) brace_count -= 1,
+                '{' => {
+                    if (!in_string) brace_count += 1;
+                },
+                '}' => {
+                    if (!in_string) brace_count -= 1;
+                },
                 else => {},
             }
         }

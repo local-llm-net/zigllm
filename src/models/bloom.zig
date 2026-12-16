@@ -211,7 +211,7 @@ pub const BloomAttention = struct {
         }
 
         // Get ALiBi bias
-        var alibi_bias = try self.alibi.getBias(@intCast(seq_len));
+        const alibi_bias = try self.alibi.getBias(@intCast(seq_len));
 
         // Perform attention with ALiBi bias
         var attn_output = try self.scaledDotProductAttentionWithBias(
@@ -407,8 +407,8 @@ pub const BloomModel = struct {
             h[i] = try BloomBlock.init(allocator, config);
         }
 
-        var word_embeddings = try Tensor.random(allocator, &[_]u32{ config.vocab_size, config.n_embd });
-        var lm_head = try Tensor.random(allocator, &[_]u32{ config.n_embd, config.vocab_size });
+        const word_embeddings = try Tensor.random(allocator, &[_]u32{ config.vocab_size, config.n_embd });
+        const lm_head = try Tensor.random(allocator, &[_]u32{ config.n_embd, config.vocab_size });
 
         return BloomModel{
             .config = config,
@@ -438,13 +438,13 @@ pub const BloomModel = struct {
         }
 
         // Embedding layer normalization (unique to BLOOM)
-        var normed_embeddings = try self.word_embeddings_layernorm.forward(&x);
+        const normed_embeddings = try self.word_embeddings_layernorm.forward(&x);
         x.deinit();
         var current = normed_embeddings;
 
         // Pass through transformer blocks
         for (self.h) |*block| {
-            var next = try block.forward(&current);
+            const next = try block.forward(&current);
             current.deinit();
             current = next;
         }

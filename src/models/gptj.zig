@@ -246,7 +246,7 @@ pub const GPTJBlock = struct {
             defer mlp_out.deinit();
 
             var result = try Tensor.add(self.allocator, x, &attn_out);
-            var temp = try Tensor.add(self.allocator, &result, &mlp_out);
+            const temp = try Tensor.add(self.allocator, &result, &mlp_out);
             result.deinit();
             return temp;
         } else {
@@ -289,7 +289,7 @@ pub const GPTJModel = struct {
             blocks[i] = try GPTJBlock.init(allocator, config);
         }
 
-        var wte = try Tensor.random(allocator, &[_]u32{ config.vocab_size, config.n_embd });
+        const wte = try Tensor.random(allocator, &[_]u32{ config.vocab_size, config.n_embd });
 
         return GPTJModel{
             .config = config,
@@ -320,7 +320,7 @@ pub const GPTJModel = struct {
         // Pass through transformer blocks
         var current = x;
         for (self.blocks) |*block| {
-            var next = try block.forward(&current, position);
+            const next = try block.forward(&current, position);
             if (current.data.ptr != x.data.ptr) {
                 current.deinit();
             }

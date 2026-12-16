@@ -1,13 +1,13 @@
 const std = @import("std");
 const testing = std.testing;
 const math = std.math;
-const perplexity = @import("../src/evaluation/perplexity.zig");
+const perplexity = @import("zigllm").evaluation.perplexity;
 const PerplexityConfig = perplexity.PerplexityConfig;
 const PerplexityEvaluator = perplexity.PerplexityEvaluator;
 const EvaluationDataset = perplexity.EvaluationDataset;
 const BenchmarkSuite = perplexity.BenchmarkSuite;
 const PerplexityUtils = perplexity.PerplexityUtils;
-const models = @import("../src/models/llama.zig");
+const models = @import("zigllm").models.llama;
 
 test "Perplexity configuration initialization" {
     const config = PerplexityConfig{

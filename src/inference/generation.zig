@@ -291,16 +291,16 @@ pub const TextGenerator = struct {
         defer self.allocator.free(prompt_tokens);
 
         // Generate tokens
-        var generated_tokens = ArrayList(TokenId).init(self.allocator);
-        defer generated_tokens.deinit();
+        var generated_tokens: ArrayList(TokenId) = .empty;
+        defer generated_tokens.deinit(self.allocator);
 
-        var log_probs = ArrayList(f32).init(self.allocator);
-        defer log_probs.deinit();
+        var log_probs: ArrayList(f32) = .empty;
+        defer log_probs.deinit(self.allocator);
 
         // Start with prompt tokens (excluding BOS/EOS)
         for (prompt_tokens) |token| {
             if (token != SpecialTokens.BOS and token != SpecialTokens.EOS) {
-                try generated_tokens.append(token);
+                try generated_tokens.append(self.allocator, token);
             }
         }
 
@@ -342,8 +342,8 @@ pub const TextGenerator = struct {
             }
 
             // Add token to sequence
-            try generated_tokens.append(next_token);
-            try log_probs.append(token_log_prob);
+            try generated_tokens.append(self.allocator, next_token);
+            try log_probs.append(self.allocator, token_log_prob);
             total_log_prob += token_log_prob;
             num_generated += 1;
 
@@ -363,9 +363,9 @@ pub const TextGenerator = struct {
         const stats = GenerationStats.calculate(num_generated, generation_time);
 
         return GenerationResult{
-            .tokens = try generated_tokens.toOwnedSlice(),
+            .tokens = try generated_tokens.toOwnedSlice(self.allocator),
             .text = generated_text,
-            .log_probs = try log_probs.toOwnedSlice(),
+            .log_probs = try log_probs.toOwnedSlice(self.allocator),
             .total_log_prob = total_log_prob,
             .num_tokens = num_generated,
             .stop_reason = stop_reason,

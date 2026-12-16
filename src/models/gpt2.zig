@@ -94,11 +94,11 @@ pub const GPT2Block = struct {
         const head_dim = config.d_model / config.n_heads;
 
         // Initialize layer normalization
-        var ln_1 = try neural_primitives.LayerNorm(f32).init(config.d_model, 1e-5, allocator);
-        var ln_2 = try neural_primitives.LayerNorm(f32).init(config.d_model, 1e-5, allocator);
+        const ln_1 = try neural_primitives.LayerNorm(f32).init(config.d_model, 1e-5, allocator);
+        const ln_2 = try neural_primitives.LayerNorm(f32).init(config.d_model, 1e-5, allocator);
 
         // Initialize attention
-        var attn = try transformers.MultiHeadAttention(f32).init(
+        const attn = try transformers.MultiHeadAttention(f32).init(
             config.d_model,
             config.n_heads,
             head_dim,
@@ -272,7 +272,7 @@ pub const GPT2Model = struct {
         }
 
         // Initialize final layer norm
-        var ln_f = try neural_primitives.LayerNorm(f32).init(config.d_model, 1e-5, allocator);
+        const ln_f = try neural_primitives.LayerNorm(f32).init(config.d_model, 1e-5, allocator);
 
         // Initialize language modeling head (often tied to token embeddings)
         const lm_head_data = try allocator.alloc(f32, config.d_model * config.vocab_size);

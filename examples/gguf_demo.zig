@@ -593,4 +593,4 @@ fn calculateActivationMemory(ctx_len: u32, embd_size: u32) f64 {
     const elements_per_token = @as(u64, embd_size) * 8; // Multiple intermediate tensors
     const total_elements = elements_per_token * ctx_len;
     return @as(f64, @floatFromInt(total_elements * 4)); // F32 = 4 bytes
-};
+}

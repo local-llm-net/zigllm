@@ -298,6 +298,9 @@ pub const GroupedQueryAttention = struct {
 
     fn scaledDotProductAttention(self: *Self, q: Tensor(f32), k: Tensor(f32),
                                  v: Tensor(f32), mask: Tensor(f32)) !Tensor(f32) {
+                                     _ = k;
+                                     _ = v;
+                                     _ = mask;
         // Simplified attention computation
         const result_data = try self.allocator.alloc(f32, q.data.len);
         @memcpy(result_data, q.data);
@@ -388,8 +391,8 @@ pub const MistralBlock = struct {
         const attention = try GroupedQueryAttention.init(config, allocator);
         const mlp = try SwiGLUMLP.init(config, allocator);
 
-        var input_layernorm = try neural_primitives.RMSNorm(f32).init(config.d_model, 1e-5, allocator);
-        var post_attention_layernorm = try neural_primitives.RMSNorm(f32).init(config.d_model, 1e-5, allocator);
+        const input_layernorm = try neural_primitives.RMSNorm(f32).init(config.d_model, 1e-5, allocator);
+        const post_attention_layernorm = try neural_primitives.RMSNorm(f32).init(config.d_model, 1e-5, allocator);
 
         return Self{
             .attention = attention,
@@ -470,7 +473,7 @@ pub const MistralModel = struct {
         }
 
         // Final norm
-        var norm = try neural_primitives.RMSNorm(f32).init(config.d_model, 1e-5, allocator);
+        const norm = try neural_primitives.RMSNorm(f32).init(config.d_model, 1e-5, allocator);
 
         // LM head (often tied to embeddings)
         const lm_head_data = try allocator.alloc(f32, config.d_model * config.vocab_size);

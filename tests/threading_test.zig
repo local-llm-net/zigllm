@@ -3,8 +3,8 @@
 
 const std = @import("std");
 const testing = std.testing;
-const Tensor = @import("../src/foundation/tensor.zig").Tensor;
-const threading = @import("../src/foundation/threading.zig");
+const Tensor = @import("zigllm").foundation.tensor.Tensor;
+const threading = @import("zigllm").foundation.threading;
 
 test "CPU topology detection" {
     const topology = threading.CpuTopology.detect();
@@ -409,4 +409,4 @@ test "memory alignment verification" {
     aligned_u64[31] = 67890;
     try testing.expect(aligned_u64[0] == 12345);
     try testing.expect(aligned_u64[31] == 67890);
-};
+}

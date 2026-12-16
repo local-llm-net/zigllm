@@ -409,12 +409,12 @@ pub const GGUFFile = struct {
     pub fn printDetailedMetadata(self: *GGUFFile, writer: anytype) !void {
         try writer.print("=== Complete Metadata ===\n");
 
-        var keys = std.ArrayList([]const u8).init(self.allocator);
-        defer keys.deinit();
+        var keys: std.ArrayList([]const u8) = .empty;
+        defer keys.deinit(self.allocator);
 
         var iterator = self.metadata.iterator();
         while (iterator.next()) |entry| {
-            try keys.append(entry.key_ptr.*);
+            try keys.append(self.allocator, entry.key_ptr.*);
         }
 
         // Sort keys for consistent output
@@ -724,7 +724,7 @@ pub const GGUFModelLoader = struct {
             input_idx += 4;
 
             // Read 16 packed 4-bit values (8 bytes)
-            for (0..8) |byte_idx| {
+            for (0..8) |_| {
                 if (input_idx >= raw_data.len) break;
 
                 const packed_byte = raw_data[input_idx];
@@ -754,8 +754,7 @@ pub const GGUFModelLoader = struct {
 
     fn dequantizeQ4_1(self: *GGUFModelLoader, raw_data: []const u8, tensor: *Tensor) !void {
         _ = self;
-        const block_size = 32;
-        const type_size = 24; // 16 4-bit values (8 bytes) + 4 bytes scale + 4 bytes min
+                const type_size = 24; // 16 4-bit values (8 bytes) + 4 bytes scale + 4 bytes min
 
         var output_idx: usize = 0;
         var input_idx: usize = 0;
@@ -768,7 +767,7 @@ pub const GGUFModelLoader = struct {
             input_idx += 4;
 
             // Read 16 packed 4-bit values (8 bytes)
-            for (0..8) |byte_idx| {
+            for (0..8) |_| {
                 if (input_idx >= raw_data.len) break;
 
                 const packed_byte = raw_data[input_idx];

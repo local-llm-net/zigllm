@@ -1,6 +1,6 @@
 const std = @import("std");
 const testing = std.testing;
-const chat_templates = @import("../src/models/chat_templates.zig");
+const chat_templates = @import("zigllm").models.chat_templates;
 const ChatMessage = chat_templates.ChatMessage;
 const ChatTemplate = chat_templates.ChatTemplate;
 const TemplateType = chat_templates.TemplateType;

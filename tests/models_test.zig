@@ -3,18 +3,18 @@
 
 const std = @import("std");
 const testing = std.testing;
-const Tensor = @import("../src/foundation/tensor.zig").Tensor;
+const Tensor = @import("zigllm").foundation.tensor.Tensor;
 
 // Import all model architectures
-const llama = @import("../src/models/llama.zig");
-const gpt2 = @import("../src/models/gpt2.zig");
-const mistral = @import("../src/models/mistral.zig");
-const falcon = @import("../src/models/falcon.zig");
-const qwen = @import("../src/models/qwen.zig");
-const phi = @import("../src/models/phi.zig");
-const gptj = @import("../src/models/gptj.zig");
-const gpt_neox = @import("../src/models/gpt_neox.zig");
-const bloom = @import("../src/models/bloom.zig");
+const llama = @import("zigllm").models.llama;
+const gpt2 = @import("zigllm").models.gpt2;
+const mistral = @import("zigllm").models.mistral;
+const falcon = @import("zigllm").models.falcon;
+const qwen = @import("zigllm").models.qwen;
+const phi = @import("zigllm").models.phi;
+const gptj = @import("zigllm").models.gptj;
+const gpt_neox = @import("zigllm").models.gpt_neox;
+const bloom = @import("zigllm").models.bloom;
 
 test "LLaMA model architecture" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);

@@ -304,8 +304,8 @@ pub const ModelConverter = struct {
         // Create model data structure
         var model = ModelData{
             .metadata = try self.createDefaultMetadata("llama", .GGUF),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         // TODO: Implement full GGUF parsing
@@ -318,7 +318,7 @@ pub const ModelConverter = struct {
             .offset = 0,
             .quantized = false,
         };
-        try model.tensors.append(tensor_info);
+        try model.tensors.append(self.allocator, tensor_info);
 
         if (self.config.verbose) {
             std.log.info("Loaded GGUF model with {} tensors", .{model.tensors.items.len});
@@ -346,10 +346,10 @@ pub const ModelConverter = struct {
         defer self.allocator.free(header_json);
         _ = try file.readAll(header_json);
 
-        var model = ModelData{
+        const model = ModelData{
             .metadata = try self.createDefaultMetadata("unknown", .SafeTensors),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         // Parse JSON header (simplified - would use real JSON parser in production)
@@ -368,10 +368,10 @@ pub const ModelConverter = struct {
         _ = path;
         std.log.warn("PyTorch loading not implemented - would require Python integration");
 
-        var model = ModelData{
+        const model = ModelData{
             .metadata = try self.createDefaultMetadata("pytorch", .PyTorch),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         return model;
@@ -401,10 +401,10 @@ pub const ModelConverter = struct {
         defer self.allocator.free(metadata_json);
         _ = try file.readAll(metadata_json);
 
-        var model = ModelData{
+        const model = ModelData{
             .metadata = try self.createDefaultMetadata("custom", .Custom),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         if (self.config.verbose) {
@@ -503,18 +503,17 @@ pub const ModelConverter = struct {
 
     /// Apply quantization to model
     fn applyQuantization(self: *Self, model: ModelData, quant_type: QuantizationType) !ModelData {
-        _ = quant_type;
 
         // Create quantized model (simplified)
         var quantized_model = ModelData{
             .metadata = try self.createDefaultMetadata(model.metadata.architecture, .GGUF),
-            .tensors = std.ArrayList(TensorInfo).init(self.allocator),
-            .data = std.ArrayList(u8).init(self.allocator),
+            .tensors = .empty,
+            .data = .empty,
         };
 
         // Copy tensors with quantization applied
         for (model.tensors.items) |tensor| {
-            var quantized_tensor = TensorInfo{
+            const quantized_tensor = TensorInfo{
                 .name = try self.allocator.dupe(u8, tensor.name),
                 .shape = try self.allocator.dupe(usize, tensor.shape),
                 .data_type = .Q4_0, // Simplified quantization
@@ -522,7 +521,7 @@ pub const ModelConverter = struct {
                 .offset = tensor.offset,
                 .quantized = true,
             };
-            try quantized_model.tensors.append(quantized_tensor);
+            try quantized_model.tensors.append(self.allocator, quantized_tensor);
         }
 
         if (self.config.verbose) {
@@ -585,8 +584,8 @@ pub const ModelConverter = struct {
         for (model.tensors.items) |tensor| {
             tensor.deinit(self.allocator);
         }
-        model.tensors.deinit();
-        model.data.deinit();
+        model.tensors.deinit(self.allocator);
+        model.data.deinit(self.allocator);
     }
 };
 
@@ -652,7 +651,7 @@ pub const ConversionUtils = struct {
         hasher.final(&hash);
 
         // Convert to hex string
-        var hex_hash = try allocator.alloc(u8, 64);
+        const hex_hash = try allocator.alloc(u8, 64);
         _ = std.fmt.bufPrint(hex_hash, "{x}", .{std.fmt.fmtSliceHexLower(&hash)}) catch unreachable;
 
         return hex_hash;
@@ -660,19 +659,19 @@ pub const ConversionUtils = struct {
 
     /// List supported conversion pairs
     pub fn getSupportedConversions(allocator: Allocator) ![]ConversionPair {
-        var conversions = std.ArrayList(ConversionPair).init(allocator);
+        var conversions: std.ArrayList(ConversionPair) = .empty;
 
         // Native conversions (fully implemented)
-        try conversions.append(.{ .from = .GGUF, .to = .Custom });
-        try conversions.append(.{ .from = .Custom, .to = .GGUF });
-        try conversions.append(.{ .from = .SafeTensors, .to = .GGUF });
-        try conversions.append(.{ .from = .SafeTensors, .to = .Custom });
+        try conversions.append(allocator, .{ .from = .GGUF, .to = .Custom });
+        try conversions.append(allocator, .{ .from = .Custom, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .SafeTensors, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .SafeTensors, .to = .Custom });
 
         // Experimental conversions (limited implementation)
-        try conversions.append(.{ .from = .PyTorch, .to = .GGUF });
-        try conversions.append(.{ .from = .ONNX, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .PyTorch, .to = .GGUF });
+        try conversions.append(allocator, .{ .from = .ONNX, .to = .GGUF });
 
-        return try conversions.toOwnedSlice();
+        return try conversions.toOwnedSlice(allocator);
     }
 };
 

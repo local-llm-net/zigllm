@@ -300,13 +300,13 @@ pub const GatingNetwork = struct {
 
         // For each token, find top-k experts
         for (0..batch_size) |i| {
-            var expert_scores = std.ArrayList(ExpertScore).init(self.allocator);
-            defer expert_scores.deinit();
+            var expert_scores: std.ArrayList(ExpertScore) = .empty;
+            defer expert_scores.deinit(self.allocator);
 
             // Get scores for this token
             for (0..num_experts) |j| {
                 const score = try logits.get(&[_]u32{ @intCast(i), @intCast(j) });
-                try expert_scores.append(ExpertScore{ .expert_id = @intCast(j), .score = score });
+                try expert_scores.append(self.allocator, ExpertScore{ .expert_id = @intCast(j), .score = score });
             }
 
             // Sort by score (descending)
@@ -399,13 +399,13 @@ pub const GatingNetwork = struct {
             @max(1, batch_size / num_experts);
 
         for (0..num_experts) |expert_id| {
-            var token_scores = std.ArrayList(TokenScore).init(self.allocator);
-            defer token_scores.deinit();
+            var token_scores: std.ArrayList(TokenScore) = .empty;
+            defer token_scores.deinit(self.allocator);
 
             // Get scores for this expert across all tokens
             for (0..batch_size) |token_id| {
                 const score = try logits.get(&[_]u32{ @intCast(token_id), @intCast(expert_id) });
-                try token_scores.append(TokenScore{ .token_id = @intCast(token_id), .score = score });
+                try token_scores.append(self.allocator, TokenScore{ .token_id = @intCast(token_id), .score = score });
             }
 
             // Sort by score (descending)
@@ -805,10 +805,10 @@ pub const MoEUtils = struct {
         std.debug.print("Load Balancing Loss: {:.6}\n", .{routing_output.load_balancing_loss});
 
         // Count expert usage
-        var expert_counts = std.ArrayList(u32).init(std.heap.page_allocator);
-        defer expert_counts.deinit();
+        var expert_counts: std.ArrayList(u32) = .empty;
+        defer expert_counts.deinit(std.heap.page_allocator);
 
-        try expert_counts.resize(config.num_experts);
+        try expert_counts.resize(std.heap.page_allocator, config.num_experts);
         @memset(expert_counts.items, 0);
 
         for (routing_output.expert_indices) |indices| {

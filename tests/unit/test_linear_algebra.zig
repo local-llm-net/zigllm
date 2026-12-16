@@ -14,15 +14,15 @@
 const std = @import("std");
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
-const Tensor = @import("../../src/foundation/tensor.zig").Tensor;
-const matrix_ops = @import("../../src/linear_algebra/matrix_ops.zig");
-const quantization = @import("../../src/linear_algebra/quantization.zig");
+const Tensor = @import("zigllm").foundation.tensor.Tensor;
+const matrix_ops = @import("zigllm").linear_algebra.matrix_ops;
+const quantization = @import("zigllm").linear_algebra.quantization;
 
 // Test allocator for memory leak detection
 var gpa = std.heap.GeneralPurposeAllocator(.{}){};
 const test_allocator = gpa.allocator();
 
-/// Test SIMD matrix multiplication correctness against reference implementation
+// Test SIMD matrix multiplication correctness against reference implementation
 test "SIMD matrix multiplication correctness" {
     defer _ = gpa.deinit();
 
@@ -80,7 +80,7 @@ test "SIMD matrix multiplication correctness" {
     }
 }
 
-/// Test memory alignment for SIMD operations
+// Test memory alignment for SIMD operations
 test "SIMD memory alignment verification" {
     defer _ = gpa.deinit();
 
@@ -111,7 +111,7 @@ test "SIMD memory alignment verification" {
     }
 }
 
-/// Test cache-blocking algorithm performance characteristics
+// Test cache-blocking algorithm performance characteristics
 test "cache blocking algorithm correctness" {
     defer _ = gpa.deinit();
 
@@ -142,7 +142,7 @@ test "cache blocking algorithm correctness" {
     }
 }
 
-/// Test Q4_0 quantization accuracy and compression
+// Test Q4_0 quantization accuracy and compression
 test "Q4_0 quantization correctness" {
     defer _ = gpa.deinit();
 
@@ -187,12 +187,12 @@ test "Q4_0 quantization correctness" {
         for (0..8) |j| {
             const original = try tensor.get(&[_]usize{ i, j });
             const recovered = try dequantized.get(&[_]usize{ i, j });
-            const error = @abs(original - recovered);
+            const abs_err = @abs(original - recovered);
 
-            total_error += error;
-            max_observed_error = @max(max_observed_error, error);
+            total_error += abs_err;
+            max_observed_error = @max(max_observed_error, abs_err);
 
-            try testing.expect(error <= max_error);
+            try testing.expect(abs_err <= max_error);
         }
     }
 
@@ -201,7 +201,7 @@ test "Q4_0 quantization correctness" {
     try testing.expect(avg_error < 0.2); // Average error should be much lower than max
 }
 
-/// Test Q8_0 quantization for higher precision requirements
+// Test Q8_0 quantization for higher precision requirements
 test "Q8_0 quantization precision" {
     defer _ = gpa.deinit();
 
@@ -236,7 +236,7 @@ test "Q8_0 quantization precision" {
     }
 }
 
-/// Test INT8 quantization for maximum compatibility
+// Test INT8 quantization for maximum compatibility
 test "INT8 quantization compatibility" {
     defer _ = gpa.deinit();
 
@@ -276,7 +276,7 @@ test "INT8 quantization compatibility" {
     }
 }
 
-/// Performance benchmark for SIMD vs scalar operations
+// Performance benchmark for SIMD vs scalar operations
 test "SIMD performance characteristics" {
     defer _ = gpa.deinit();
 
@@ -331,7 +331,7 @@ test "SIMD performance characteristics" {
     }
 }
 
-/// Test comprehensive quantization round-trip accuracy
+// Test comprehensive quantization round-trip accuracy
 test "quantization round-trip fidelity" {
     defer _ = gpa.deinit();
 

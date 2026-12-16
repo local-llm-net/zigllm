@@ -275,7 +275,7 @@ const RequestQueue = struct {
 
     pub fn init(allocator: Allocator) RequestQueue {
         return RequestQueue{
-            .requests = ArrayList(BatchRequest).init(allocator),
+            .requests = .empty,
             .mutex = Mutex{},
             .condition = Condition{},
             .allocator = allocator,
@@ -290,7 +290,7 @@ const RequestQueue = struct {
         for (self.requests.items) |*request| {
             request.deinit(self.allocator);
         }
-        self.requests.deinit();
+        self.requests.deinit(self.allocator);
     }
 
     pub fn push(self: *RequestQueue, request: BatchRequest) !void {
@@ -301,7 +301,7 @@ const RequestQueue = struct {
             return error.QueueClosed;
         }
 
-        try self.requests.append(request);
+        try self.requests.append(self.allocator, request);
         self.condition.signal();
     }
 

@@ -1,8 +1,8 @@
 const std = @import("std");
 const testing = std.testing;
-const foundation = @import("../src/foundation/tensor.zig");
-const k_quant = @import("../src/linear_algebra/k_quantization.zig");
-const iq_quant = @import("../src/linear_algebra/iq_quantization.zig");
+const foundation = @import("zigllm").foundation.tensor;
+const k_quant = @import("zigllm").linear_algebra.k_quantization;
+const iq_quant = @import("zigllm").linear_algebra.iq_quantization;
 const Tensor = foundation.Tensor;
 
 test "K-quantization Q4_K basic functionality" {
@@ -43,8 +43,8 @@ test "K-quantization Q4_K basic functionality" {
     for (0..256) |i| {
         const original = tensor.data[i];
         const recovered = dequantized.data[i];
-        const error = @abs(original - recovered);
-        total_error += error;
+        const abs_err = @abs(original - recovered);
+        total_error += abs_err;
     }
 
     const avg_error = total_error / 256.0;
@@ -79,8 +79,8 @@ test "K-quantization Q5_K improved precision" {
     // Q5_K should have better precision than Q4_K
     var total_error: f32 = 0;
     for (0..256) |i| {
-        const error = @abs(tensor.data[i] - dequantized.data[i]);
-        total_error += error;
+        const abs_err = @abs(tensor.data[i] - dequantized.data[i]);
+        total_error += abs_err;
     }
 
     const avg_error = total_error / 256.0;
@@ -115,8 +115,8 @@ test "K-quantization Q6_K highest precision" {
     // Q6_K should have the best precision
     var total_error: f32 = 0;
     for (0..256) |i| {
-        const error = @abs(tensor.data[i] - dequantized.data[i]);
-        total_error += error;
+        const abs_err = @abs(tensor.data[i] - dequantized.data[i]);
+        total_error += abs_err;
     }
 
     const avg_error = total_error / 256.0;
@@ -184,12 +184,12 @@ test "Importance quantization IQ1_S extreme compression" {
     var unimportant_count: u32 = 0;
 
     for (0..256) |i| {
-        const error = @abs(tensor.data[i] - dequantized.data[i]);
+        const abs_err = @abs(tensor.data[i] - dequantized.data[i]);
         if (i % 10 == 0) {
-            important_error += error;
+            important_error += abs_err;
             important_count += 1;
         } else {
-            unimportant_error += error;
+            unimportant_error += abs_err;
             unimportant_count += 1;
         }
     }

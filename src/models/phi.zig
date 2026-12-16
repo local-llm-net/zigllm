@@ -515,7 +515,7 @@ pub const PhiBlock = struct {
     pub fn forward(self: *Self, hidden_states: Tensor(f32), attention_mask: ?Tensor(f32), position_ids: ?Tensor(u32)) !Tensor(f32) {
         if (self.config.use_parallel_residual) {
             // Parallel residual (Phi-1/1.5)
-            var residual = hidden_states;
+            const residual = hidden_states;
             const normed_states = try self.ln.forward(hidden_states);
 
             // Run attention and MLP in parallel

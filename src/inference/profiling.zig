@@ -189,7 +189,7 @@ pub const Profiler = struct {
         var measurement_iter = self.measurements.iterator();
         while (measurement_iter.next()) |entry| {
             self.allocator.free(entry.key_ptr.*);
-            entry.value_ptr.deinit();
+            entry.value_ptr.deinit(self.allocator);
         }
         self.measurements.deinit();
 
@@ -237,14 +237,14 @@ pub const Profiler = struct {
             // Store completed measurement
             const result = try self.measurements.getOrPut(entry.key);
             if (!result.found_existing) {
-                result.value_ptr.* = ArrayList(MeasurementPoint).init(self.allocator);
+                result.value_ptr.* = .empty;
                 // Key is already owned by active_measurements, don't duplicate
             } else {
                 // Free the key since we're not using it
                 self.allocator.free(entry.key);
             }
 
-            try result.value_ptr.append(measurement);
+            try result.value_ptr.append(self.allocator, measurement);
 
             // Update statistics
             const stats_result = try self.statistics.getOrPut(result.key_ptr.*);

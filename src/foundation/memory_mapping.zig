@@ -304,7 +304,7 @@ pub const ModelFileMapper = struct {
 
     pub fn init(allocator: Allocator) Self {
         return Self{
-            .mappings = std.ArrayList(MemoryMap).init(allocator),
+            .mappings = .empty,
             .allocator = allocator,
         };
     }
@@ -313,7 +313,7 @@ pub const ModelFileMapper = struct {
         for (self.mappings.items) |*mapping| {
             mapping.deinit();
         }
-        self.mappings.deinit();
+        self.mappings.deinit(self.allocator);
     }
 
     /// Load model file with memory mapping
@@ -351,7 +351,7 @@ pub const ModelFileMapper = struct {
         // Advise kernel about access patterns
         mapping.advise(.Sequential) catch {};
 
-        try self.mappings.append(mapping);
+        try self.mappings.append(self.allocator, mapping);
         return &self.mappings.items[self.mappings.items.len - 1];
     }
 
@@ -439,6 +439,7 @@ pub const GGUFMapper = struct {
     /// Create weight tensor from GGUF mapping
     pub fn createWeightTensor(self: *Self, mapping: *MemoryMap, comptime T: type,
                              offset: usize, shape: []const usize) !Tensor(T) {
+                                 _ = self;
         const tensor = try mapping.createTensor(T, offset, shape);
 
         // For weight tensors, advise kernel we'll access randomly

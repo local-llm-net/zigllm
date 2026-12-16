@@ -145,7 +145,7 @@ pub const PerplexityEvaluator = struct {
         }
 
         // Calculate log probabilities for each token
-        var token_log_probs = try self.allocator.alloc(f64, tokens.len);
+        const token_log_probs = try self.allocator.alloc(f64, tokens.len);
         var total_log_prob: f64 = 0.0;
         var processed_tokens: usize = 0;
 
@@ -205,8 +205,8 @@ pub const PerplexityEvaluator = struct {
             std.log.info("Evaluating dataset with {d} sequences", .{dataset.sequences.len});
         }
 
-        var all_token_log_probs = std.ArrayList(f64).init(self.allocator);
-        defer all_token_log_probs.deinit();
+        var all_token_log_probs: std.ArrayList(f64) = .empty;
+        defer all_token_log_probs.deinit(self.allocator);
 
         var sequence_perplexities = try self.allocator.alloc(f64, dataset.sequences.len);
         var total_tokens: usize = 0;
@@ -228,7 +228,7 @@ pub const PerplexityEvaluator = struct {
             total_chars += result.total_chars;
 
             // Add token log probabilities
-            try all_token_log_probs.appendSlice(result.token_log_probs);
+            try all_token_log_probs.appendSlice(self.allocator, result.token_log_probs);
 
             // Add to total log probability
             for (result.token_log_probs) |log_prob| {
@@ -259,7 +259,7 @@ pub const PerplexityEvaluator = struct {
             .bits_per_token = bits_per_token,
             .total_tokens = total_tokens,
             .total_chars = total_chars,
-            .token_log_probs = try all_token_log_probs.toOwnedSlice(),
+            .token_log_probs = try all_token_log_probs.toOwnedSlice(self.allocator),
             .sequence_perplexities = sequence_perplexities,
             .evaluation_time_ms = evaluation_time,
             .peak_memory_usage = 0,
@@ -269,10 +269,9 @@ pub const PerplexityEvaluator = struct {
     /// Tokenize text using the configured tokenizer
     fn tokenizeText(self: *Self, text: []const u8) ![]u32 {
         // Simplified tokenization - in practice would use real tokenizer
-        _ = self;
 
-        var tokens = std.ArrayList(u32).init(self.allocator);
-        defer tokens.deinit();
+        var tokens: std.ArrayList(u32) = .empty;
+        defer tokens.deinit(self.allocator);
 
         // Simple word-based tokenization for demonstration
         var words = std.mem.split(u8, text, " ");
@@ -280,11 +279,11 @@ pub const PerplexityEvaluator = struct {
             if (word.len > 0) {
                 // Hash word to create token ID (simplified)
                 const token_id = @as(u32, @truncate(std.hash_map.hashString(word)));
-                try tokens.append(token_id % 50000); // Keep within vocab range
+                try tokens.append(self.allocator, token_id % 50000); // Keep within vocab range
             }
         }
 
-        return try tokens.toOwnedSlice();
+        return try tokens.toOwnedSlice(self.allocator);
     }
 
     /// Calculate log probabilities for a sequence of tokens
@@ -435,7 +434,7 @@ pub const BenchmarkSuite = struct {
 
     /// Generate synthetic dataset for testing
     pub fn generateSyntheticDataset(self: *Self, name: []const u8, num_sequences: usize, avg_length: usize) !void {
-        var sequences = try self.allocator.alloc([]u8, num_sequences);
+        const sequences = try self.allocator.alloc([]u8, num_sequences);
         var rng = std.Random.DefaultPrng.init(@intCast(std.time.timestamp()));
         const random = rng.random();
 
@@ -449,23 +448,23 @@ pub const BenchmarkSuite = struct {
             "educational", "implementation", "using", "zig", "programming",
         };
 
-        for (sequences, 0..) |*sequence, i| {
+        for (sequences) |*sequence| {
             // Vary sequence length around average
             const length_variation = random.intRangeAtMost(i32, -@as(i32, @intCast(avg_length / 4)), @intCast(avg_length / 4));
             const target_length = @as(usize, @intCast(@as(i32, @intCast(avg_length)) + length_variation));
 
-            var text = std.ArrayList(u8).init(self.allocator);
-            defer text.deinit();
+            var text: std.ArrayList(u8) = .empty;
+            defer text.deinit(self.allocator);
 
             while (text.items.len < target_length) {
                 const word = words[random.intRangeAtMost(usize, 0, words.len - 1)];
-                try text.appendSlice(word);
+                try text.appendSlice(self.allocator, word);
                 if (text.items.len < target_length) {
-                    try text.append(' ');
+                    try text.append(self.allocator, ' ');
                 }
             }
 
-            sequence.* = try text.toOwnedSlice();
+            sequence.* = try text.toOwnedSlice(self.allocator);
         }
 
         const dataset = EvaluationDataset{
@@ -547,42 +546,42 @@ pub const BenchmarkResults = struct {
         defer file.close();
 
         // Create simplified JSON structure (in practice would use a JSON library)
-        var json = std.ArrayList(u8).init(allocator);
-        defer json.deinit();
+        var json: std.ArrayList(u8) = .empty;
+        defer json.deinit(allocator);
 
-        try json.appendSlice("{\n");
-        try json.appendSlice("  \"timestamp\": ");
-        try std.fmt.format(json.writer(), "{d}", .{self.timestamp});
-        try json.appendSlice(",\n");
-        try json.appendSlice("  \"total_time_ms\": ");
-        try std.fmt.format(json.writer(), "{d}", .{self.total_time_ms});
-        try json.appendSlice(",\n");
-        try json.appendSlice("  \"results\": {\n");
+        try json.appendSlice(allocator, "{\n");
+        try json.appendSlice(allocator, "  \"timestamp\": ");
+        try std.fmt.format(json.writer(allocator), "{d}", .{self.timestamp});
+        try json.appendSlice(allocator, ",\n");
+        try json.appendSlice(allocator, "  \"total_time_ms\": ");
+        try std.fmt.format(json.writer(allocator), "{d}", .{self.total_time_ms});
+        try json.appendSlice(allocator, ",\n");
+        try json.appendSlice(allocator, "  \"results\": {\n");
 
         var iterator = self.results.iterator();
         var first = true;
         while (iterator.next()) |entry| {
-            if (!first) try json.appendSlice(",\n");
+            if (!first) try json.appendSlice(allocator, ",\n");
             first = false;
 
             const dataset_name = entry.key_ptr.*;
             const result = entry.value_ptr.*;
 
-            try json.appendSlice("    \"");
-            try json.appendSlice(dataset_name);
-            try json.appendSlice("\": {\n");
-            try json.appendSlice("      \"perplexity\": ");
-            try std.fmt.format(json.writer(), "{d:.2f}", .{result.perplexity});
-            try json.appendSlice(",\n      \"bits_per_token\": ");
-            try std.fmt.format(json.writer(), "{d:.2f}", .{result.bits_per_token});
-            try json.appendSlice(",\n      \"total_tokens\": ");
-            try std.fmt.format(json.writer(), "{d}", .{result.total_tokens});
-            try json.appendSlice(",\n      \"evaluation_time_ms\": ");
-            try std.fmt.format(json.writer(), "{d}", .{result.evaluation_time_ms});
-            try json.appendSlice("\n    }");
+            try json.appendSlice(allocator, "    \"");
+            try json.appendSlice(allocator, dataset_name);
+            try json.appendSlice(allocator, "\": {\n");
+            try json.appendSlice(allocator, "      \"perplexity\": ");
+            try std.fmt.format(json.writer(allocator), "{d:.2f}", .{result.perplexity});
+            try json.appendSlice(allocator, ",\n      \"bits_per_token\": ");
+            try std.fmt.format(json.writer(allocator), "{d:.2f}", .{result.bits_per_token});
+            try json.appendSlice(allocator, ",\n      \"total_tokens\": ");
+            try std.fmt.format(json.writer(allocator), "{d}", .{result.total_tokens});
+            try json.appendSlice(allocator, ",\n      \"evaluation_time_ms\": ");
+            try std.fmt.format(json.writer(allocator), "{d}", .{result.evaluation_time_ms});
+            try json.appendSlice(allocator, "\n    }");
         }
 
-        try json.appendSlice("\n  }\n}");
+        try json.appendSlice(allocator, "\n  }\n}");
 
         try file.writeAll(json.items);
 
@@ -601,18 +600,18 @@ pub const PerplexityUtils = struct {
         defer allocator.free(content);
 
         var lines = std.mem.split(u8, content, "\n");
-        var sequences = std.ArrayList([]u8).init(allocator);
-        defer sequences.deinit();
+        var sequences: std.ArrayList([]u8) = .empty;
+        defer sequences.deinit(allocator);
 
         while (lines.next()) |line| {
             const trimmed = std.mem.trim(u8, line, " \t\r\n");
             if (trimmed.len > 0) {
-                try sequences.append(try allocator.dupe(u8, trimmed));
+                try sequences.append(allocator, try allocator.dupe(u8, trimmed));
             }
         }
 
         return EvaluationDataset{
-            .sequences = try sequences.toOwnedSlice(),
+            .sequences = try sequences.toOwnedSlice(allocator),
             .labels = null,
             .metadata = null,
         };
@@ -626,7 +625,7 @@ pub const PerplexityUtils = struct {
         var sorted_perplexities = std.heap.ArenaAllocator.init(std.heap.page_allocator);
         defer sorted_perplexities.deinit();
 
-        var perps = sorted_perplexities.allocator().dupe(f64, sequence_perplexities) catch return .{ .lower = 0, .upper = 0 };
+        const perps = sorted_perplexities.allocator().dupe(f64, sequence_perplexities) catch return .{ .lower = 0, .upper = 0 };
         std.sort.heap(f64, perps, {}, comptime std.sort.asc(f64));
 
         const alpha = 1.0 - confidence_level;

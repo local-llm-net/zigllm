@@ -8,23 +8,23 @@ const testing = std.testing;
 const math = std.math;
 
 // Import model components
-const ModelConfig = @import("../src/models/config.zig").ModelConfig;
-const ModelSize = @import("../src/models/config.zig").ModelSize;
-const ActivationType = @import("../src/models/config.zig").ActivationType;
-const NormalizationType = @import("../src/models/config.zig").NormalizationType;
-const PositionEncodingType = @import("../src/models/config.zig").PositionEncodingType;
+const ModelConfig = @import("zigllm").models.config.ModelConfig;
+const ModelSize = @import("zigllm").models.config.ModelSize;
+const ActivationType = @import("zigllm").models.config.ActivationType;
+const NormalizationType = @import("zigllm").models.config.NormalizationType;
+const PositionEncodingType = @import("zigllm").models.config.PositionEncodingType;
 
-const Vocabulary = @import("../src/models/tokenizer.zig").Vocabulary;
-const SimpleTokenizer = @import("../src/models/tokenizer.zig").SimpleTokenizer;
-const TokenId = @import("../src/models/tokenizer.zig").TokenId;
-const SpecialTokens = @import("../src/models/tokenizer.zig").SpecialTokens;
-const TokenizerStats = @import("../src/models/tokenizer.zig").TokenizerStats;
+const Vocabulary = @import("zigllm").models.tokenizer.Vocabulary;
+const SimpleTokenizer = @import("zigllm").models.tokenizer.SimpleTokenizer;
+const TokenId = @import("zigllm").models.tokenizer.TokenId;
+const SpecialTokens = @import("zigllm").models.tokenizer.SpecialTokens;
+const TokenizerStats = @import("zigllm").models.tokenizer.TokenizerStats;
 
-const GGUFHeader = @import("../src/models/gguf.zig").GGUFHeader;
-const GGMLType = @import("../src/models/gguf.zig").GGMLType;
-const GGUFTensorInfo = @import("../src/models/gguf.zig").GGUFTensorInfo;
-const GGUF_MAGIC = @import("../src/models/gguf.zig").GGUF_MAGIC;
-const GGUF_VERSION = @import("../src/models/gguf.zig").GGUF_VERSION;
+const GGUFHeader = @import("zigllm").models.gguf.GGUFHeader;
+const GGMLType = @import("zigllm").models.gguf.GGMLType;
+const GGUFTensorInfo = @import("zigllm").models.gguf.GGUFTensorInfo;
+const GGUF_MAGIC = @import("zigllm").models.gguf.GGUF_MAGIC;
+const GGUF_VERSION = @import("zigllm").models.gguf.GGUF_VERSION;
 
 test "model configuration validation and scaling" {
     // Test configuration creation
@@ -194,7 +194,7 @@ test "tokenizer statistics analysis" {
     defer _ = gpa.deinit();
     const allocator = gpa.allocator();
 
-    var vocab = try Vocabulary.createSimpleVocab(allocator);
+    const vocab = try Vocabulary.createSimpleVocab(allocator);
     var tokenizer = SimpleTokenizer.initWithVocab(vocab, allocator);
     defer tokenizer.deinit();
 
