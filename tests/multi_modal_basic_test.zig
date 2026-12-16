@@ -91,19 +91,19 @@ test "multi-modal token integration" {
     const image_end_token: u32 = 32002;
     const num_image_patches: u32 = 196;
 
-    var image_tokens = std.ArrayList(u32).init(allocator);
-    defer image_tokens.deinit();
+    var image_tokens: std.ArrayList(u32) = .empty;
+    defer image_tokens.deinit(allocator);
 
     // Add image tokens
-    try image_tokens.append(image_start_token);
+    try image_tokens.append(allocator, image_start_token);
     for (0..num_image_patches) |_| {
-        try image_tokens.append(image_token);
+        try image_tokens.append(allocator, image_token);
     }
-    try image_tokens.append(image_end_token);
+    try image_tokens.append(allocator, image_end_token);
 
     // Add text tokens
     const text_tokens = [_]u32{ 1, 2, 3, 4, 5 };
-    try image_tokens.appendSlice(&text_tokens);
+    try image_tokens.appendSlice(allocator, &text_tokens);
 
     // Verify combined sequence
     try testing.expect(image_tokens.items.len == 1 + num_image_patches + 1 + text_tokens.len);
@@ -281,23 +281,26 @@ test "multi-modal pipeline simulation" {
     print("✓ Multi-modal projection: {}→{} dimensions, {} parameters\n", .{ embed_dim, text_dim, projection_params });
 
     // Stage 6: Token integration
-    var total_tokens = std.ArrayList(u32).init(allocator);
-    defer total_tokens.deinit();
+    var total_tokens: std.ArrayList(u32) = .empty;
+    defer total_tokens.deinit(allocator);
 
     // Add image tokens
     for (0..num_patches + 2) |_| { // +2 for start/end markers
-        try total_tokens.append(32000);
+        try total_tokens.append(allocator, 32000);
     }
 
     // Add text tokens
     const text_tokens = [_]u32{ 1, 2, 3, 4, 5 };
-    try total_tokens.appendSlice(&text_tokens);
+    try total_tokens.appendSlice(allocator, &text_tokens);
 
     print("✓ Token integration: {} total tokens ({} image + {} text)\n", .{ total_tokens.items.len, num_patches + 2, text_tokens.len });
 
     // Validate pipeline
     try testing.expect(num_patches == 196);
-    try testing.expect(embed_dim == text_dim / 5.333); // Roughly
+    // The text model is roughly 5.333x wider than the vision encoder (4096 vs 768).
+    // An exact float equality can never hold here (4096 / 5.333 = 768.05), so
+    // compare within one unit.
+    try testing.expectApproxEqAbs(@as(f64, embed_dim), @as(f64, text_dim) / 5.333, 1.0);
     try testing.expect(total_tokens.items.len > text_tokens.len);
 
     print("✅ Multi-modal pipeline simulation completed successfully!\n", .{});
