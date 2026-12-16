@@ -182,10 +182,17 @@ test "library structure and version" {
     try testing.expect(version.minor == 1);
 }
 
-// Pull every source file into `zig build test` so its inline tests run.
+// Pull every source file into `zig build test` so its inline tests run, and
+// type-check every public and private declaration in the library.
+//
+// Zig only analyzes function bodies that something references, so code that no
+// test calls can silently stop compiling when the standard library changes.
+// `refAllDeclsRecursive` references every declaration, so `zig build test`
+// (and CI) fails as soon as any of it drifts. Generic functions and methods of
+// generic types are still only checked where they are instantiated.
 test {
     std.testing.refAllDecls(@This());
     inline for (.{ foundation, linear_algebra, neural_primitives, transformers, models, inference, evaluation, server, tools }) |layer| {
-        std.testing.refAllDecls(layer);
+        std.testing.refAllDeclsRecursive(layer);
     }
 }
