@@ -265,14 +265,14 @@ pub const PerplexityEvaluator = struct {
     }
 
     /// Tokenize text using the configured tokenizer
-    fn tokenizeText(self: *Self, text: []const u8) ![]u32 {
+    pub fn tokenizeText(self: *Self, text: []const u8) ![]u32 {
         // Simplified tokenization - in practice would use real tokenizer
 
         var tokens: std.ArrayList(u32) = .empty;
         defer tokens.deinit(self.allocator);
 
         // Simple word-based tokenization for demonstration
-        var words = std.mem.split(u8, text, " ");
+        var words = std.mem.splitScalar(u8, text, ' ');
         while (words.next()) |word| {
             if (word.len > 0) {
                 // Hash word to create token ID (simplified)
