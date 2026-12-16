@@ -26,8 +26,6 @@ const test_files = [_][]const u8{
 };
 
 /// Examples built by `zig build examples` (installed to zig-out/bin/examples/).
-/// examples/multi_modal_demo.zig is not listed: it depends on
-/// src/models/multi_modal.zig, which is not part of the library build yet.
 const example_files = [_][]const u8{
     "examples/simple_demo.zig",
     "examples/benchmark_demo.zig",
@@ -40,6 +38,7 @@ const example_files = [_][]const u8{
     "examples/perplexity_demo.zig",
     "examples/threading_demo.zig",
     "examples/main.zig",
+    "examples/multi_modal_demo.zig",
 };
 
 pub fn build(b: *std.Build) void {

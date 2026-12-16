@@ -5,7 +5,6 @@ const Allocator = std.mem.Allocator;
 // Import ZigLlama multi-modal components
 const MultiModal = @import("zigllm").models.multi_modal;
 const Matrix = @import("zigllm").foundation.matrix.Matrix;
-const BlasInterface = @import("zigllm").foundation.blas_integration.BlasInterface;
 
 /// Comprehensive demonstration of multi-modal models in ZigLlama
 pub fn main() !void {
@@ -18,9 +17,9 @@ pub fn main() !void {
 
     try MultiModal.demonstrateMultiModal(allocator);
 
-    print("\n" ++ "=" ** 60 ++ "\n");
+    print("\n" ++ "=" ** 60 ++ "\n", .{});
     print("           DETAILED ARCHITECTURE WALKTHROUGH\n", .{});
-    print("=" ** 60 ++ "\n");
+    print("=" ** 60 ++ "\n", .{});
 
     try demonstrateVisionTransformer(allocator);
     try demonstrateMultiModalProjection(allocator);
@@ -98,7 +97,7 @@ fn demonstrateVisionTransformer(allocator: Allocator) !void {
     }
 
     // Process through Vision Transformer
-    const vit_output = vit.forward(sample_images, allocator, null) catch |err| {
+    const vit_output = vit.forward(sample_images, allocator) catch |err| {
         print("❌ Error in ViT forward pass: {}\n", .{err});
         return;
     };
@@ -119,7 +118,7 @@ fn demonstrateVisionTransformer(allocator: Allocator) !void {
     }
     const mean = sum / @as(f32, @floatFromInt(vit_output.data.len));
 
-    print("• Output Statistics: min={d:.3f}, max={d:.3f}, mean={d:.3f}\n", .{ min_val, max_val, mean });
+    print("• Output Statistics: min={d:.3}, max={d:.3}, mean={d:.3}\n", .{ min_val, max_val, mean });
 
     print("\n🧠 Vision Transformer Key Insights:\n", .{});
     print("• Self-attention allows each patch to interact with every other patch\n", .{});
@@ -162,7 +161,7 @@ fn demonstrateMultiModalProjection(allocator: Allocator) !void {
         };
         defer linear_proj.deinit(allocator);
 
-        const linear_out = linear_proj.forward(vision_features, allocator, null) catch |err| {
+        const linear_out = linear_proj.forward(vision_features, allocator) catch |err| {
             print("❌ Error in linear projection: {}\n", .{err});
             return;
         };
@@ -192,7 +191,7 @@ fn demonstrateMultiModalProjection(allocator: Allocator) !void {
         };
         defer mlp_proj.deinit(allocator);
 
-        const mlp_out = mlp_proj.forward(vision_features, allocator, null) catch |err| {
+        const mlp_out = mlp_proj.forward(vision_features, allocator) catch |err| {
             print("❌ Error in MLP projection: {}\n", .{err});
             return;
         };
@@ -221,7 +220,7 @@ fn demonstrateMultiModalProjection(allocator: Allocator) !void {
         };
         defer gated_proj.deinit(allocator);
 
-        const gated_out = gated_proj.forward(vision_features, allocator, null) catch |err| {
+        const gated_out = gated_proj.forward(vision_features, allocator) catch |err| {
             print("❌ Error in gated projection: {}\n", .{err});
             return;
         };
@@ -310,9 +309,9 @@ fn demonstrateImageProcessing(allocator: Allocator) !void {
     // Step 3: Normalization
     print("📊 4. NORMALIZATION\n", .{});
     const mean = [3]f32{ 0.485, 0.456, 0.406 }; // ImageNet mean
-    const std = [3]f32{ 0.229, 0.224, 0.225 }; // ImageNet std
+    const std_dev = [3]f32{ 0.229, 0.224, 0.225 }; // ImageNet std
 
-    var normalized_image = try allocator.dupe(f32, resized_image);
+    const normalized_image = try allocator.dupe(f32, resized_image);
     defer allocator.free(normalized_image);
 
     // Calculate statistics before normalization
@@ -336,23 +335,23 @@ fn demonstrateImageProcessing(allocator: Allocator) !void {
     }
 
     print("   • Before normalization:\n", .{});
-    print("     - R: mean={d:.3f}, std={d:.3f}\n", .{ channel_means[0], channel_stds[0] });
-    print("     - G: mean={d:.3f}, std={d:.3f}\n", .{ channel_means[1], channel_stds[1] });
-    print("     - B: mean={d:.3f}, std={d:.3f}\n", .{ channel_means[2], channel_stds[2] });
+    print("     - R: mean={d:.3}, std={d:.3}\n", .{ channel_means[0], channel_stds[0] });
+    print("     - G: mean={d:.3}, std={d:.3}\n", .{ channel_means[1], channel_stds[1] });
+    print("     - B: mean={d:.3}, std={d:.3}\n", .{ channel_means[2], channel_stds[2] });
 
-    MultiModal.ImagePreprocess.normalize(normalized_image, mean, std, target_size);
+    MultiModal.ImagePreprocess.normalize(normalized_image, mean, std_dev, target_size);
 
     print("   • Applied ImageNet normalization:\n", .{});
-    print("     - R: (x - {d:.3f}) / {d:.3f}\n", .{ mean[0], std[0] });
-    print("     - G: (x - {d:.3f}) / {d:.3f}\n", .{ mean[1], std[1] });
-    print("     - B: (x - {d:.3f}) / {d:.3f}\n", .{ mean[2], std[2] });
+    print("     - R: (x - {d:.3}) / {d:.3}\n", .{ mean[0], std_dev[0] });
+    print("     - G: (x - {d:.3}) / {d:.3}\n", .{ mean[1], std_dev[1] });
+    print("     - B: (x - {d:.3}) / {d:.3}\n", .{ mean[2], std_dev[2] });
     print("   ✅ Normalization complete\n\n", .{});
 
     print("🎯 PREPROCESSING SUMMARY\n", .{});
     print("   • Total transformations: Resize → Crop → Normalize\n", .{});
     print("   • Final image ready for Vision Transformer\n", .{});
     print("   • Shape: {}x{}x{}\n", .{ target_size[0], target_size[1], channels });
-    print("   • Memory: {d:.2f} KB\n", .{@as(f32, @floatFromInt(normalized_image.len * @sizeOf(f32))) / 1024.0});
+    print("   • Memory: {d:.2} KB\n", .{@as(f32, @floatFromInt(normalized_image.len * @sizeOf(f32))) / 1024.0});
 }
 
 /// Demonstrate complete LLaVA workflow
@@ -418,7 +417,7 @@ fn demonstrateLLaVAWorkflow(allocator: Allocator) !void {
     print("   • Input: 224x224 RGB image\n", .{});
     print("   • Vision encoder extracts semantic features\n", .{});
 
-    const image_features = llava_model.encodeImages(sample_image, allocator, null) catch |err| {
+    const image_features = llava_model.encodeImages(sample_image, allocator) catch |err| {
         print("❌ Error encoding image: {}\n", .{err});
         return;
     };
@@ -436,19 +435,15 @@ fn demonstrateLLaVAWorkflow(allocator: Allocator) !void {
     print("   • Tokenized: {} tokens\n", .{text_tokens.len});
 
     // Create multimodal input
-    const multimodal_input = llava_model.processMultiModalInput(
+    var multimodal_input = llava_model.processMultiModalInput(
         sample_image,
         &text_tokens,
         allocator,
-        null,
     ) catch |err| {
         print("❌ Error processing multimodal input: {}\n", .{err});
         return;
     };
-    defer multimodal_input.tokens.deinit();
-    if (multimodal_input.image_features) |*features| {
-        features.deinit(allocator);
-    }
+    defer multimodal_input.deinit(allocator);
 
     print("   • Combined tokens: {} (including image tokens)\n", .{multimodal_input.tokens.items.len});
     print("   ✅ Multimodal input prepared\n\n", .{});
@@ -463,7 +458,7 @@ fn demonstrateLLaVAWorkflow(allocator: Allocator) !void {
     const stats = llava_model.getStats();
     print("📊 LLaVA PERFORMANCE STATS\n", .{});
     print("   • Images processed: {}\n", .{stats.total_images_processed});
-    print("   • Average processing time: {d:.2f}ms\n", .{stats.average_processing_time / 1000.0});
+    print("   • Average processing time: {d:.2}ms\n", .{stats.average_processing_time / 1000.0});
     print("   • Vision encoder calls: {}\n", .{stats.vision_encoder_calls});
     print("   • Projection calls: {}\n", .{stats.projection_calls});
 
@@ -536,7 +531,7 @@ fn demonstratePerformanceOptimizations(allocator: Allocator) !void {
         }
 
         const start_time = std.time.microTimestamp();
-        const output = vit.forward(images, allocator, null) catch |err| {
+        const output = vit.forward(images, allocator) catch |err| {
             print("❌ Error in batch processing: {}\n", .{err});
             continue;
         };
@@ -546,7 +541,7 @@ fn demonstratePerformanceOptimizations(allocator: Allocator) !void {
         const duration_ms = @as(f32, @floatFromInt(end_time - start_time)) / 1000.0;
         const images_per_second = @as(f32, @floatFromInt(batch_size)) / (duration_ms / 1000.0);
 
-        print("     • Batch size {}: {d:.2f}ms ({d:.1f} images/sec)\n", .{ batch_size, duration_ms, images_per_second });
+        print("     • Batch size {}: {d:.2}ms ({d:.1} images/sec)\n", .{ batch_size, duration_ms, images_per_second });
     }
 
     print("\n🎖️ OPTIMIZATION BENEFITS:\n", .{});
