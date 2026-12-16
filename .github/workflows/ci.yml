@@ -39,6 +39,10 @@ jobs:
         run: zig build test --summary all
       - name: zig build examples
         run: zig build examples --summary all
+      - name: zig build course-solutions
+        # Runs the course's exercise tests against the reference solutions
+        # (course/solutions/) and the lesson 6 text-generation program.
+        run: zig build course-solutions --summary all
 
   fmt:
     name: zig fmt --check
