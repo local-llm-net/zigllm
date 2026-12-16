@@ -30,15 +30,15 @@ const normalization = @import("../neural_primitives/normalization.zig");
 
 /// Transformer block architectures
 pub const TransformerBlockType = enum {
-    Encoder,        // Self-attention + FFN (BERT style)
-    Decoder,        // Causal self-attention + FFN (GPT style)
+    Encoder, // Self-attention + FFN (BERT style)
+    Decoder, // Causal self-attention + FFN (GPT style)
     EncoderDecoder, // Self-attention + Cross-attention + FFN (T5 style)
 };
 
 /// Normalization placement in transformer blocks
 pub const NormPlacement = enum {
-    PreNorm,    // Modern: Norm -> Attention -> Add (better gradient flow)
-    PostNorm,   // Original: Attention -> Add -> Norm (original paper)
+    PreNorm, // Modern: Norm -> Attention -> Add (better gradient flow)
+    PostNorm, // Original: Attention -> Add -> Norm (original paper)
 };
 
 /// Complete Transformer Block
@@ -111,8 +111,7 @@ pub const TransformerBlock = struct {
     /// - **Normalization**: 2 * d_model parameters per norm layer
     ///
     /// Total: ~8 * d_model² parameters per block (attention dominates for large d_model)
-    pub fn init(allocator: Allocator, d_model: usize, num_heads: usize, d_ff: usize,
-               block_type: TransformerBlockType, norm_placement: NormPlacement, ffn_type: FFNType) !TransformerBlock {
+    pub fn init(allocator: Allocator, d_model: usize, num_heads: usize, d_ff: usize, block_type: TransformerBlockType, norm_placement: NormPlacement, ffn_type: FFNType) !TransformerBlock {
 
         // Initialize attention layers
         const self_attention = try MultiHeadAttention.init(allocator, d_model, num_heads);
@@ -348,8 +347,7 @@ pub const Transformer = struct {
 
     allocator: Allocator,
 
-    pub fn init(allocator: Allocator, num_layers: usize, d_model: usize, num_heads: usize,
-               d_ff: usize, block_type: TransformerBlockType, norm_placement: NormPlacement, ffn_type: FFNType) !Transformer {
+    pub fn init(allocator: Allocator, num_layers: usize, d_model: usize, num_heads: usize, d_ff: usize, block_type: TransformerBlockType, norm_placement: NormPlacement, ffn_type: FFNType) !Transformer {
 
         // Initialize transformer blocks
         var blocks = try allocator.alloc(TransformerBlock, num_layers);

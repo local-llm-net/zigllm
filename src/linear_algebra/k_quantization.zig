@@ -6,9 +6,9 @@ const Tensor = foundation.Tensor;
 /// K-quantization formats for improved compression with minimal quality loss
 /// Based on llama.cpp's k-quants implementation for better performance
 pub const KQuantType = enum {
-    Q4_K,  // 4-bit K-quantization
-    Q5_K,  // 5-bit K-quantization
-    Q6_K,  // 6-bit K-quantization
+    Q4_K, // 4-bit K-quantization
+    Q5_K, // 5-bit K-quantization
+    Q6_K, // 6-bit K-quantization
 };
 
 /// Block size for K-quantization - matches llama.cpp standard
@@ -17,10 +17,10 @@ pub const K_SCALE_SIZE: usize = 12;
 
 /// K-quantization block structures following llama.cpp format
 pub const BlockQ4K = struct {
-    d: f16,                           // Delta (scale factor)
-    dmin: f16,                        // Minimum delta for better precision
-    scales: [K_SCALE_SIZE]u8,         // Scale values for sub-blocks
-    qs: [QK_K / 2]u8,                 // Quantized values (4-bit packed)
+    d: f16, // Delta (scale factor)
+    dmin: f16, // Minimum delta for better precision
+    scales: [K_SCALE_SIZE]u8, // Scale values for sub-blocks
+    qs: [QK_K / 2]u8, // Quantized values (4-bit packed)
 
     const Self = @This();
 
@@ -30,11 +30,11 @@ pub const BlockQ4K = struct {
 };
 
 pub const BlockQ5K = struct {
-    d: f16,                           // Delta (scale factor)
-    dmin: f16,                        // Minimum delta
-    scales: [K_SCALE_SIZE]u8,         // Scale values
-    qh: [QK_K / 8]u8,                 // High bits for 5-bit quantization
-    qs: [QK_K / 2]u8,                 // Low 4 bits of quantized values
+    d: f16, // Delta (scale factor)
+    dmin: f16, // Minimum delta
+    scales: [K_SCALE_SIZE]u8, // Scale values
+    qh: [QK_K / 8]u8, // High bits for 5-bit quantization
+    qs: [QK_K / 2]u8, // Low 4 bits of quantized values
 
     const Self = @This();
 
@@ -44,10 +44,10 @@ pub const BlockQ5K = struct {
 };
 
 pub const BlockQ6K = struct {
-    ql: [QK_K / 2]u8,                 // Lower 4 bits of 6-bit values
-    qh: [QK_K / 4]u8,                 // Upper 2 bits of 6-bit values
-    scales: [QK_K / 16]i8,            // Scale factors (signed)
-    d: f16,                           // Global scale factor
+    ql: [QK_K / 2]u8, // Lower 4 bits of 6-bit values
+    qh: [QK_K / 4]u8, // Upper 2 bits of 6-bit values
+    scales: [QK_K / 16]i8, // Scale factors (signed)
+    d: f16, // Global scale factor
 
     const Self = @This();
 
@@ -478,18 +478,18 @@ pub const KQuantizer = struct {
     /// Get compression ratio for the quantization type
     pub fn getCompressionRatio(quant_type: KQuantType) f32 {
         switch (quant_type) {
-            .Q4_K => return 32.0 / 4.5,  // ~7.1x compression
-            .Q5_K => return 32.0 / 5.5,  // ~5.8x compression
-            .Q6_K => return 32.0 / 6.5,  // ~4.9x compression
+            .Q4_K => return 32.0 / 4.5, // ~7.1x compression
+            .Q5_K => return 32.0 / 5.5, // ~5.8x compression
+            .Q6_K => return 32.0 / 6.5, // ~4.9x compression
         }
     }
 
     /// Get quality retention estimate
     pub fn getQualityRetention(quant_type: KQuantType) f32 {
         switch (quant_type) {
-            .Q4_K => return 0.95,  // 95% quality retention
-            .Q5_K => return 0.97,  // 97% quality retention
-            .Q6_K => return 0.99,  // 99% quality retention
+            .Q4_K => return 0.95, // 95% quality retention
+            .Q5_K => return 0.97, // 97% quality retention
+            .Q6_K => return 0.99, // 99% quality retention
         }
     }
 };

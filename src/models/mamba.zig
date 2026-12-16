@@ -411,10 +411,7 @@ pub const MambaModel = struct {
         for (input_ids, 0..) |token_id, i| {
             const embedding_offset = token_id * hidden_size;
             const hidden_offset = i * hidden_size;
-            @memcpy(
-                hidden_states.data[hidden_offset..hidden_offset + hidden_size],
-                self.embeddings.data[embedding_offset..embedding_offset + hidden_size]
-            );
+            @memcpy(hidden_states.data[hidden_offset .. hidden_offset + hidden_size], self.embeddings.data[embedding_offset .. embedding_offset + hidden_size]);
         }
 
         // Apply embedding scaling
@@ -592,14 +589,14 @@ fn selectiveScan(
     for (0..seq_len) |t| {
         for (0..batch_size) |b| {
             // Extract current inputs
-            const x_t = x.data[b * (seq_len * d_inner) + t * d_inner..][0..d_inner];
-            const dt_t = dt.data[b * (seq_len * d_inner) + t * d_inner..][0..d_inner];
-            const B_t = B.data[b * (seq_len * d_state) + t * d_state..][0..d_state];
-            const C_t = C.data[b * (seq_len * d_state) + t * d_state..][0..d_state];
+            const x_t = x.data[b * (seq_len * d_inner) + t * d_inner ..][0..d_inner];
+            const dt_t = dt.data[b * (seq_len * d_inner) + t * d_inner ..][0..d_inner];
+            const B_t = B.data[b * (seq_len * d_state) + t * d_state ..][0..d_state];
+            const C_t = C.data[b * (seq_len * d_state) + t * d_state ..][0..d_state];
 
             // Update hidden state: h = A * h + B * x
             for (0..d_inner) |i| {
-                const h_row = h.data[b * d_inner * d_state + i * d_state..][0..d_state];
+                const h_row = h.data[b * d_inner * d_state + i * d_state ..][0..d_state];
 
                 // h_new = exp(dt * A) * h_old + dt * B * x
                 const dt_i = dt_t[i];
@@ -614,7 +611,7 @@ fn selectiveScan(
                 var output: f32 = D.data[i] * x_t[i]; // Skip connection
 
                 // Add state contribution
-                const h_row = h.data[b * d_inner * d_state + i * d_state..][0..d_state];
+                const h_row = h.data[b * d_inner * d_state + i * d_state ..][0..d_state];
                 for (0..d_state) |j| {
                     output += C_t[j] * h_row[j];
                 }
@@ -661,10 +658,7 @@ fn extractColumns(matrix: Matrix, start_col: u32, num_cols: u32, allocator: Allo
     for (0..matrix.rows) |row| {
         const src_offset = row * matrix.cols + start_col;
         const dst_offset = row * num_cols;
-        @memcpy(
-            result.data[dst_offset..dst_offset + num_cols],
-            matrix.data[src_offset..src_offset + num_cols]
-        );
+        @memcpy(result.data[dst_offset .. dst_offset + num_cols], matrix.data[src_offset .. src_offset + num_cols]);
     }
 
     return result;
@@ -832,8 +826,7 @@ pub fn demonstrateMamba(allocator: Allocator) !void {
 
     // Calculate approximate parameter count
     const vocab_params = mamba_config.vocab_size * mamba_config.hidden_size;
-    const layer_params = mamba_config.num_layers * (
-        mamba_config.hidden_size * ssm_config.d_inner * 2 + // in_proj
+    const layer_params = mamba_config.num_layers * (mamba_config.hidden_size * ssm_config.d_inner * 2 + // in_proj
         ssm_config.d_inner * ssm_config.d_conv + // conv1d
         ssm_config.d_inner * (ssm_config.dt_rank + ssm_config.d_state * 2) + // x_proj
         ssm_config.dt_rank * ssm_config.d_inner + // dt_proj

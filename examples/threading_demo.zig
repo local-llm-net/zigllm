@@ -326,9 +326,9 @@ fn demonstratePerformanceAnalysis(allocator: std.mem.Allocator) !void {
         work_data[i] = WorkData{
             .work_type = @intCast(i % 3), // 0=light, 1=medium, 2=heavy
             .iterations = switch (i % 3) {
-                0 => 100,   // Light work
-                1 => 1000,  // Medium work
-                2 => 5000,  // Heavy work
+                0 => 100, // Light work
+                1 => 1000, // Medium work
+                2 => 5000, // Heavy work
                 else => 1000,
             },
             .result = 0,

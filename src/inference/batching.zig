@@ -383,12 +383,7 @@ pub const BatchProcessor = struct {
     user_data: ?*anyopaque,
 
     /// Initialize batch processor
-    pub fn init(
-        model: *LLaMAModel,
-        tokenizer: *SimpleTokenizer,
-        config: BatchConfig,
-        allocator: Allocator
-    ) !BatchProcessor {
+    pub fn init(model: *LLaMAModel, tokenizer: *SimpleTokenizer, config: BatchConfig, allocator: Allocator) !BatchProcessor {
         try config.validate();
 
         const workers = try allocator.alloc(Thread, config.num_workers);
@@ -416,11 +411,7 @@ pub const BatchProcessor = struct {
     }
 
     /// Set result callback function
-    pub fn setResultCallback(
-        self: *BatchProcessor,
-        callback: *const fn (result: BatchResult, user_data: ?*anyopaque) void,
-        user_data: ?*anyopaque
-    ) void {
+    pub fn setResultCallback(self: *BatchProcessor, callback: *const fn (result: BatchResult, user_data: ?*anyopaque) void, user_data: ?*anyopaque) void {
         self.result_callback = callback;
         self.user_data = user_data;
     }

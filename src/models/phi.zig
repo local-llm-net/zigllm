@@ -215,11 +215,11 @@ pub const PhiConfig = struct {
 
 /// Phi model variants
 pub const PhiVariant = enum {
-    Phi_1,        // 1.3B parameters
-    Phi_1_5,      // 1.3B parameters (improved training)
-    Phi_2,        // 2.7B parameters
-    Phi_3_Mini,   // 3.8B parameters
-    Phi_3_Small,  // 7B parameters
+    Phi_1, // 1.3B parameters
+    Phi_1_5, // 1.3B parameters (improved training)
+    Phi_2, // 2.7B parameters
+    Phi_3_Mini, // 3.8B parameters
+    Phi_3_Small, // 7B parameters
     Phi_3_Medium, // 14B parameters
 
     pub fn toString(self: PhiVariant) []const u8 {

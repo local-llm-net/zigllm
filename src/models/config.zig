@@ -65,8 +65,8 @@ pub const ActivationType = enum {
     /// Gated activations need extra parameters for the gate
     pub fn parameterMultiplier(self: ActivationType) f32 {
         return switch (self) {
-            .ReLU, .GELU => 2.0,  // Standard FFN: up + down
-            .SwiGLU, .GeGLU, .GLU => 3.0,  // Gated FFN: gate + up + down
+            .ReLU, .GELU => 2.0, // Standard FFN: up + down
+            .SwiGLU, .GeGLU, .GLU => 3.0, // Gated FFN: gate + up + down
         };
     }
 };
@@ -114,35 +114,35 @@ pub const PositionEncodingType = enum {
 /// Comprehensive model configuration
 pub const ModelConfig = struct {
     // Model Architecture
-    d_model: usize,          // Hidden dimension
-    num_layers: usize,       // Number of transformer layers
-    num_heads: usize,        // Number of attention heads
-    d_ff: usize,            // Feed-forward dimension
+    d_model: usize, // Hidden dimension
+    num_layers: usize, // Number of transformer layers
+    num_heads: usize, // Number of attention heads
+    d_ff: usize, // Feed-forward dimension
 
     // Vocabulary and Sequence
-    vocab_size: usize,       // Vocabulary size
-    max_seq_len: usize,      // Maximum sequence length
+    vocab_size: usize, // Vocabulary size
+    max_seq_len: usize, // Maximum sequence length
 
     // Specialized Components
-    activation: ActivationType,      // FFN activation function
+    activation: ActivationType, // FFN activation function
     normalization: NormalizationType, // Normalization type
     position_encoding: PositionEncodingType, // Position encoding strategy
 
     // Numerical Parameters
-    norm_eps: f32,           // Epsilon for numerical stability
-    dropout_rate: f32,       // Dropout rate (if used)
+    norm_eps: f32, // Epsilon for numerical stability
+    dropout_rate: f32, // Dropout rate (if used)
 
     // RoPE-specific parameters
-    rope_theta: f32,         // RoPE base frequency
-    rope_scaling: f32,       // RoPE scaling factor
+    rope_theta: f32, // RoPE base frequency
+    rope_scaling: f32, // RoPE scaling factor
 
     // Attention-specific
-    attention_bias: bool,    // Whether attention uses bias
-    qkv_bias: bool,         // Whether QKV projections use bias
+    attention_bias: bool, // Whether attention uses bias
+    qkv_bias: bool, // Whether QKV projections use bias
 
     // Memory optimization
-    gradient_checkpointing: bool,  // Trade compute for memory
-    use_flash_attention: bool,     // Use memory-efficient attention
+    gradient_checkpointing: bool, // Trade compute for memory
+    use_flash_attention: bool, // Use memory-efficient attention
 
     /// Create configuration for standard LLaMA model sizes
     pub fn llama(size: ModelSize) ModelConfig {
@@ -249,12 +249,7 @@ pub const ModelConfig = struct {
     }
 
     /// Create custom configuration
-    pub fn custom(
-        d_model: usize,
-        num_layers: usize,
-        num_heads: usize,
-        vocab_size: usize
-    ) ModelConfig {
+    pub fn custom(d_model: usize, num_layers: usize, num_heads: usize, vocab_size: usize) ModelConfig {
         return ModelConfig{
             .d_model = d_model,
             .num_layers = num_layers,
@@ -348,9 +343,9 @@ pub const ModelConfig = struct {
         const final_norm_params = if (self.normalization.hasParameters()) self.d_model else 0;
 
         return embedding_params +
-               (layer_params * self.num_layers) +
-               position_params +
-               final_norm_params;
+            (layer_params * self.num_layers) +
+            position_params +
+            final_norm_params;
     }
 
     /// Estimate memory requirements in bytes for inference
@@ -399,22 +394,19 @@ pub const ModelConfig = struct {
     /// Print detailed model information
     pub fn print(self: ModelConfig, writer: anytype) !void {
         try writer.print("Model Configuration:\n", .{});
-        try writer.print("  Architecture: {d} layers, {d} heads, {d} dim, {d} ff\n",
-            .{self.num_layers, self.num_heads, self.d_model, self.d_ff});
-        try writer.print("  Vocabulary: {d} tokens, max sequence: {d}\n",
-            .{self.vocab_size, self.max_seq_len});
-        try writer.print("  Activation: {s}, Normalization: {s}\n",
-            .{@tagName(self.activation), @tagName(self.normalization)});
+        try writer.print("  Architecture: {d} layers, {d} heads, {d} dim, {d} ff\n", .{ self.num_layers, self.num_heads, self.d_model, self.d_ff });
+        try writer.print("  Vocabulary: {d} tokens, max sequence: {d}\n", .{ self.vocab_size, self.max_seq_len });
+        try writer.print("  Activation: {s}, Normalization: {s}\n", .{ @tagName(self.activation), @tagName(self.normalization) });
         try writer.print("  Position Encoding: {s}\n", .{@tagName(self.position_encoding)});
 
         const params = self.parameterCount();
-        try writer.print("  Parameters: {d} ({d:.1}B)\n", .{params, @as(f32, @floatFromInt(params)) / 1e9});
+        try writer.print("  Parameters: {d} ({d:.1}B)\n", .{ params, @as(f32, @floatFromInt(params)) / 1e9 });
 
         const memory = self.memoryRequirements(1, self.max_seq_len);
         var buffer: [64]u8 = undefined;
         const param_str = try self.formatMemorySize(memory.parameters, buffer[0..32]);
         const total_str = try self.formatMemorySize(memory.total, buffer[32..]);
-        try writer.print("  Memory (inference): parameters {s}, total ~{s}\n", .{param_str, total_str});
+        try writer.print("  Memory (inference): parameters {s}, total ~{s}\n", .{ param_str, total_str });
     }
 };
 

@@ -6,12 +6,12 @@ const memory_mapping = @import("../foundation/memory_mapping.zig");
 
 /// Supported model formats for conversion
 pub const ModelFormat = enum {
-    PyTorch,     // .pt, .pth files
-    GGUF,        // .gguf files (llama.cpp format)
+    PyTorch, // .pt, .pth files
+    GGUF, // .gguf files (llama.cpp format)
     SafeTensors, // .safetensors files (Hugging Face)
-    ONNX,        // .onnx files (Open Neural Network Exchange)
-    TensorFlow,  // .pb files (TensorFlow SavedModel)
-    Custom,      // Custom ZigLlama format
+    ONNX, // .onnx files (Open Neural Network Exchange)
+    TensorFlow, // .pb files (TensorFlow SavedModel)
+    Custom, // Custom ZigLlama format
 
     /// Get format from file extension
     pub fn fromExtension(path: []const u8) ?ModelFormat {
@@ -170,7 +170,7 @@ pub const TensorDataType = enum {
             .F16, .BF16, .I16 => 2,
             .Q4_0, .Q4_1 => 18, // Block size for Q4
             .Q5_0, .Q5_1 => 22, // Block size for Q5
-            .Q8_0 => 34,        // Block size for Q8
+            .Q8_0 => 34, // Block size for Q8
             .I8 => 1,
         };
     }
@@ -604,12 +604,12 @@ pub const ConversionUtils = struct {
         const base_time = file_size / (50 * 1024 * 1024); // 50MB/s processing
 
         const format_multiplier = switch (source_format) {
-            .PyTorch => 2.0,      // Slower due to Python integration
-            .GGUF => 1.0,         // Native format
-            .SafeTensors => 1.2,  // JSON parsing overhead
-            .ONNX => 1.5,         // Complex graph structure
-            .TensorFlow => 1.8,   // Protocol buffer parsing
-            .Custom => 0.8,       // Optimized format
+            .PyTorch => 2.0, // Slower due to Python integration
+            .GGUF => 1.0, // Native format
+            .SafeTensors => 1.2, // JSON parsing overhead
+            .ONNX => 1.5, // Complex graph structure
+            .TensorFlow => 1.8, // Protocol buffer parsing
+            .Custom => 0.8, // Optimized format
         };
 
         const target_multiplier = switch (target_format) {

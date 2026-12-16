@@ -29,7 +29,7 @@ test "tensor creation - various shapes and types" {
     }
 
     {
-        var i32_tensor = try Tensor(i32).init(allocator, &[_]usize{ 4 });
+        var i32_tensor = try Tensor(i32).init(allocator, &[_]usize{4});
         defer i32_tensor.deinit();
         try testing.expectEqual(@as(usize, 4), i32_tensor.size);
     }

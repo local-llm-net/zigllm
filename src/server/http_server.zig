@@ -17,8 +17,8 @@ pub const ServerConfig = struct {
     max_connections: u32 = 100,
     timeout_seconds: u32 = 30,
     cors_enabled: bool = true,
-    api_key: ?[]const u8 = null,  // Optional API key authentication
-    max_tokens: u32 = 2048,       // Default max tokens per request
+    api_key: ?[]const u8 = null, // Optional API key authentication
+    max_tokens: u32 = 2048, // Default max tokens per request
     enable_streaming: bool = true, // Enable streaming responses
 };
 
@@ -36,7 +36,7 @@ pub const ChatCompletionRequest = struct {
     stream: ?bool = null,
     // ZigLlama extensions
     sampling_strategy: ?[]const u8 = null, // "mirostat", "typical", etc.
-    grammar: ?[]const u8 = null,          // JSON schema or regex pattern
+    grammar: ?[]const u8 = null, // JSON schema or regex pattern
     mirostat_tau: ?f32 = null,
     typical_mass: ?f32 = null,
 };
@@ -279,7 +279,6 @@ pub const ZigLlamaServer = struct {
 
     /// Health check endpoint
     fn handleHealth(self: *Self, response: *http.Server.Response) !void {
-
         const health_response =
             \\{"status":"healthy","service":"zigllama","version":"1.0.0"}
         ;
@@ -396,10 +395,7 @@ pub const ZigLlamaServer = struct {
         }
 
         // Apply template based on default or detected model type
-        const template_result = self.template_manager.applyTemplate(
-            self.default_template,
-            template_messages
-        ) catch |err| switch (err) {
+        const template_result = self.template_manager.applyTemplate(self.default_template, template_messages) catch |err| switch (err) {
             error.TemplateNotFound => {
                 std.log.warn("Template {s} not found, falling back to ChatML", .{self.default_template.toString()});
 
@@ -617,9 +613,7 @@ pub const ZigLlamaServer = struct {
 
     /// Send error response
     fn sendErrorResponse(self: *Self, response: *http.Server.Response, status_code: u16, message: []const u8) !void {
-        const error_response = try std.fmt.allocPrint(self.allocator,
-            "{{\"error\":{{\"message\":\"{s}\",\"type\":\"invalid_request_error\",\"code\":{d}}}}}",
-            .{ message, status_code });
+        const error_response = try std.fmt.allocPrint(self.allocator, "{{\"error\":{{\"message\":\"{s}\",\"type\":\"invalid_request_error\",\"code\":{d}}}}}", .{ message, status_code });
         defer self.allocator.free(error_response);
 
         try response.headers.append("content-type", "application/json");

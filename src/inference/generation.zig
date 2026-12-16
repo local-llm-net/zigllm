@@ -574,7 +574,7 @@ pub const TextGenerator = struct {
         // Count token frequencies in recent history
         const history_window = @min(tokens.len, 64); // Look at last 64 tokens
         const recent_tokens = if (tokens.len > history_window)
-            tokens[tokens.len - history_window..]
+            tokens[tokens.len - history_window ..]
         else
             tokens;
 

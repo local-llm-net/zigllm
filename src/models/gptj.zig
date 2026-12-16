@@ -18,11 +18,11 @@ const quantization = @import("../linear_algebra/quantization.zig");
 // GPT-J Model Configuration
 pub const GPTJConfig = struct {
     vocab_size: u32 = 50400,
-    n_ctx: u32 = 2048,        // context length
-    n_embd: u32 = 4096,       // embedding dimensions
-    n_head: u32 = 16,         // attention heads
-    n_layer: u32 = 28,        // transformer layers
-    rotary_dim: u32 = 64,     // rotary embedding dimensions
+    n_ctx: u32 = 2048, // context length
+    n_embd: u32 = 4096, // embedding dimensions
+    n_head: u32 = 16, // attention heads
+    n_layer: u32 = 28, // transformer layers
+    rotary_dim: u32 = 64, // rotary embedding dimensions
     use_parallel_residual: bool = true, // parallel vs sequential residual
 
     // Model variants
@@ -111,10 +111,10 @@ pub const RotaryEmbedding = struct {
 // GPT-J Attention Block with RoPE
 pub const GPTJAttention = struct {
     config: GPTJConfig,
-    q_proj: Tensor,      // query projection (no bias)
-    k_proj: Tensor,      // key projection (no bias)
-    v_proj: Tensor,      // value projection (no bias)
-    out_proj: Tensor,    // output projection (no bias)
+    q_proj: Tensor, // query projection (no bias)
+    k_proj: Tensor, // key projection (no bias)
+    v_proj: Tensor, // value projection (no bias)
+    out_proj: Tensor, // output projection (no bias)
     rope: RotaryEmbedding,
     allocator: std.mem.Allocator,
 
@@ -154,12 +154,8 @@ pub const GPTJAttention = struct {
         try self.rope.apply(&k, pos);
 
         // Perform scaled dot-product attention
-        var attn_output = try attention.scaledDotProductAttention(
-            self.allocator,
-            &q, &k, &v,
-            null, // no attention mask for GPT-J
-            @sqrt(@as(f32, @floatFromInt(head_dim)))
-        );
+        var attn_output = try attention.scaledDotProductAttention(self.allocator, &q, &k, &v, null, // no attention mask for GPT-J
+            @sqrt(@as(f32, @floatFromInt(head_dim))));
         defer attn_output.deinit();
 
         // Reshape back to original dimensions
@@ -181,8 +177,8 @@ pub const GPTJAttention = struct {
 // GPT-J MLP Block (standard FFN with GELU activation)
 pub const GPTJMLP = struct {
     config: GPTJConfig,
-    fc_in: Tensor,       // input projection (no bias)
-    fc_out: Tensor,      // output projection (no bias)
+    fc_in: Tensor, // input projection (no bias)
+    fc_out: Tensor, // output projection (no bias)
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, config: GPTJConfig) !GPTJMLP {
@@ -217,7 +213,7 @@ pub const GPTJMLP = struct {
 // GPT-J Transformer Block (parallel residual connections)
 pub const GPTJBlock = struct {
     config: GPTJConfig,
-    ln_1: normalization.LayerNorm,  // pre-attention layer norm
+    ln_1: normalization.LayerNorm, // pre-attention layer norm
     attn: GPTJAttention,
     mlp: GPTJMLP,
     allocator: std.mem.Allocator,
@@ -277,10 +273,10 @@ pub const GPTJBlock = struct {
 // Complete GPT-J Model
 pub const GPTJModel = struct {
     config: GPTJConfig,
-    wte: Tensor,         // token embeddings
+    wte: Tensor, // token embeddings
     blocks: []GPTJBlock, // transformer blocks
     ln_f: normalization.LayerNorm, // final layer norm
-    lm_head: Tensor,     // language modeling head (tied with wte)
+    lm_head: Tensor, // language modeling head (tied with wte)
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, config: GPTJConfig) !GPTJModel {

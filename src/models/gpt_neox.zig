@@ -19,11 +19,11 @@ const quantization = @import("../linear_algebra/quantization.zig");
 // GPT-NeoX Model Configuration
 pub const GPTNeoXConfig = struct {
     vocab_size: u32 = 50432,
-    n_ctx: u32 = 2048,        // context length
-    n_embd: u32 = 6144,       // embedding dimensions
-    n_head: u32 = 48,         // attention heads
-    n_layer: u32 = 44,        // transformer layers
-    rotary_dim: u32 = 32,     // rotary embedding dimensions (partial)
+    n_ctx: u32 = 2048, // context length
+    n_embd: u32 = 6144, // embedding dimensions
+    n_head: u32 = 48, // attention heads
+    n_layer: u32 = 44, // transformer layers
+    rotary_dim: u32 = 32, // rotary embedding dimensions (partial)
     intermediate_size: u32 = 24576, // MLP intermediate size
     use_parallel_residual: bool = true,
     rope_base: f32 = 10000.0,
@@ -165,7 +165,7 @@ pub const GPTNeoXRotaryEmbedding = struct {
 pub const GPTNeoXAttention = struct {
     config: GPTNeoXConfig,
     query_key_value: Tensor, // fused QKV projection
-    dense: Tensor,           // output projection
+    dense: Tensor, // output projection
     rope: GPTNeoXRotaryEmbedding,
     allocator: std.mem.Allocator,
 
@@ -225,12 +225,7 @@ pub const GPTNeoXAttention = struct {
         try self.rope.apply(&k, pos);
 
         // Perform scaled dot-product attention
-        var attn_output = try attention.scaledDotProductAttention(
-            self.allocator,
-            &q, &k, &v,
-            null,
-            @sqrt(@as(f32, @floatFromInt(head_dim)))
-        );
+        var attn_output = try attention.scaledDotProductAttention(self.allocator, &q, &k, &v, null, @sqrt(@as(f32, @floatFromInt(head_dim))));
         defer attn_output.deinit();
 
         // Reshape back to original dimensions
@@ -250,8 +245,8 @@ pub const GPTNeoXAttention = struct {
 // GPT-NeoX MLP Block
 pub const GPTNeoXMLP = struct {
     config: GPTNeoXConfig,
-    dense_h_to_4h: Tensor,   // up projection
-    dense_4h_to_h: Tensor,   // down projection
+    dense_h_to_4h: Tensor, // up projection
+    dense_4h_to_h: Tensor, // down projection
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, config: GPTNeoXConfig) !GPTNeoXMLP {
@@ -352,10 +347,10 @@ pub const GPTNeoXLayer = struct {
 // Complete GPT-NeoX Model
 pub const GPTNeoXModel = struct {
     config: GPTNeoXConfig,
-    embed_in: Tensor,        // input embeddings
-    layers: []GPTNeoXLayer,  // transformer layers
+    embed_in: Tensor, // input embeddings
+    layers: []GPTNeoXLayer, // transformer layers
     final_layer_norm: normalization.LayerNorm, // final layer norm
-    embed_out: Tensor,       // output embeddings (tied with embed_in)
+    embed_out: Tensor, // output embeddings (tied with embed_in)
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, config: GPTNeoXConfig) !GPTNeoXModel {

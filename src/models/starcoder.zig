@@ -244,18 +244,11 @@ pub const StarCoderAttention = struct {
                     const k_offset = b * seq_len * self.num_kv_heads * self.head_dim + s * self.num_kv_heads * self.head_dim;
                     const v_offset = k_offset;
 
-                    @memcpy(
-                        key.data[k_offset..k_offset + self.num_kv_heads * self.head_dim],
-                        kv.data[kv_offset..kv_offset + self.num_kv_heads * self.head_dim]
-                    );
+                    @memcpy(key.data[k_offset .. k_offset + self.num_kv_heads * self.head_dim], kv.data[kv_offset .. kv_offset + self.num_kv_heads * self.head_dim]);
 
-                    @memcpy(
-                        value.data[v_offset..v_offset + self.num_kv_heads * self.head_dim],
-                        kv.data[kv_offset + self.num_kv_heads * self.head_dim..kv_offset + 2 * self.num_kv_heads * self.head_dim]
-                    );
+                    @memcpy(value.data[v_offset .. v_offset + self.num_kv_heads * self.head_dim], kv.data[kv_offset + self.num_kv_heads * self.head_dim .. kv_offset + 2 * self.num_kv_heads * self.head_dim]);
                 }
             }
-
         } else {
             // Standard attention: combined QKV projection
             const qkv = try Matrix.matmul(x, self.c_attn.?, allocator, blas);
@@ -274,20 +267,11 @@ pub const StarCoderAttention = struct {
                     const k_offset = q_offset;
                     const v_offset = q_offset;
 
-                    @memcpy(
-                        query.data[q_offset..q_offset + self.config.n_embd],
-                        qkv.data[qkv_offset..qkv_offset + self.config.n_embd]
-                    );
+                    @memcpy(query.data[q_offset .. q_offset + self.config.n_embd], qkv.data[qkv_offset .. qkv_offset + self.config.n_embd]);
 
-                    @memcpy(
-                        key.data[k_offset..k_offset + self.config.n_embd],
-                        qkv.data[qkv_offset + self.config.n_embd..qkv_offset + 2 * self.config.n_embd]
-                    );
+                    @memcpy(key.data[k_offset .. k_offset + self.config.n_embd], qkv.data[qkv_offset + self.config.n_embd .. qkv_offset + 2 * self.config.n_embd]);
 
-                    @memcpy(
-                        value.data[v_offset..v_offset + self.config.n_embd],
-                        qkv.data[qkv_offset + 2 * self.config.n_embd..qkv_offset + 3 * self.config.n_embd]
-                    );
+                    @memcpy(value.data[v_offset .. v_offset + self.config.n_embd], qkv.data[qkv_offset + 2 * self.config.n_embd .. qkv_offset + 3 * self.config.n_embd]);
                 }
             }
         }
@@ -385,7 +369,6 @@ pub const StarCoderBlock = struct {
             }
 
             return output;
-
         } else {
             // Standard residual: attention then MLP
 
@@ -500,10 +483,7 @@ pub const StarCoderModel = struct {
         for (input_ids, 0..) |token_id, i| {
             const token_offset = token_id * n_embd;
             const embed_offset = i * n_embd;
-            @memcpy(
-                inputs_embeds.data[embed_offset..embed_offset + n_embd],
-                self.wte.data[token_offset..token_offset + n_embd]
-            );
+            @memcpy(inputs_embeds.data[embed_offset .. embed_offset + n_embd], self.wte.data[token_offset .. token_offset + n_embd]);
         }
 
         // Position embeddings

@@ -8,22 +8,22 @@ const Tensor = foundation.Tensor;
 
 /// Mistral model variants
 pub const MistralVariant = enum {
-    Mistral_7B,   // 7.3B parameters
+    Mistral_7B, // 7.3B parameters
     Mixtral_8x7B, // 46.7B parameters (Mixture of Experts)
 };
 
 /// Mistral-specific configuration
 pub const MistralConfig = struct {
-    d_model: usize,         // Model dimension (hidden size)
-    n_heads: usize,         // Number of attention heads
-    n_kv_heads: usize,      // Number of key-value heads (for GQA)
-    n_layers: usize,        // Number of transformer layers
-    vocab_size: usize,      // Vocabulary size
-    max_seq_len: usize,     // Maximum sequence length
+    d_model: usize, // Model dimension (hidden size)
+    n_heads: usize, // Number of attention heads
+    n_kv_heads: usize, // Number of key-value heads (for GQA)
+    n_layers: usize, // Number of transformer layers
+    vocab_size: usize, // Vocabulary size
+    max_seq_len: usize, // Maximum sequence length
     intermediate_size: usize, // MLP intermediate size
-    rope_theta: f32,        // RoPE frequency base
+    rope_theta: f32, // RoPE frequency base
     sliding_window: ?usize, // Sliding window attention size (None = full attention)
-    num_experts: ?usize,    // Number of experts (for MoE)
+    num_experts: ?usize, // Number of experts (for MoE)
     num_experts_per_tok: ?usize, // Active experts per token
 
     /// Create configuration for specific Mistral variant
@@ -32,14 +32,14 @@ pub const MistralConfig = struct {
             .Mistral_7B => return MistralConfig{
                 .d_model = 4096,
                 .n_heads = 32,
-                .n_kv_heads = 8,     // Grouped Query Attention
+                .n_kv_heads = 8, // Grouped Query Attention
                 .n_layers = 32,
                 .vocab_size = 32000,
                 .max_seq_len = 32768, // Extended context length
                 .intermediate_size = 14336, // SwiGLU intermediate size
                 .rope_theta = 10000.0,
                 .sliding_window = 4096, // Sliding window attention
-                .num_experts = null,     // Not MoE
+                .num_experts = null, // Not MoE
                 .num_experts_per_tok = null,
             },
             .Mixtral_8x7B => return MistralConfig{
@@ -51,8 +51,8 @@ pub const MistralConfig = struct {
                 .max_seq_len = 32768,
                 .intermediate_size = 14336,
                 .rope_theta = 1000000.0, // Higher frequency base for MoE
-                .sliding_window = null,   // Full attention for MoE
-                .num_experts = 8,         // 8 experts
+                .sliding_window = null, // Full attention for MoE
+                .num_experts = 8, // 8 experts
                 .num_experts_per_tok = 2, // 2 active experts per token
             },
         }
@@ -83,10 +83,10 @@ pub const GroupedQueryAttention = struct {
     kv_head_dim: usize,
 
     // Weight matrices
-    q_proj: Tensor(f32),     // Query projection
-    k_proj: Tensor(f32),     // Key projection (smaller for GQA)
-    v_proj: Tensor(f32),     // Value projection (smaller for GQA)
-    o_proj: Tensor(f32),     // Output projection
+    q_proj: Tensor(f32), // Query projection
+    k_proj: Tensor(f32), // Key projection (smaller for GQA)
+    v_proj: Tensor(f32), // Value projection (smaller for GQA)
+    o_proj: Tensor(f32), // Output projection
 
     allocator: Allocator,
 
@@ -136,8 +136,7 @@ pub const GroupedQueryAttention = struct {
     }
 
     /// Forward pass with Grouped Query Attention
-    pub fn forward(self: *Self, input: Tensor(f32), rope_cache: ?Tensor(f32),
-                   sliding_window: ?usize) !Tensor(f32) {
+    pub fn forward(self: *Self, input: Tensor(f32), rope_cache: ?Tensor(f32), sliding_window: ?usize) !Tensor(f32) {
         const seq_len = input.shape[0];
 
         // Project to Q, K, V
@@ -188,9 +187,7 @@ pub const GroupedQueryAttention = struct {
         defer attention_mask.deinit(self.allocator);
 
         // Scaled dot-product attention
-        const attn_output = try self.scaledDotProductAttention(
-            q_reshaped, k_repeated, v_repeated, attention_mask
-        );
+        const attn_output = try self.scaledDotProductAttention(q_reshaped, k_repeated, v_repeated, attention_mask);
         defer attn_output.deinit(self.allocator);
 
         // Reshape back and apply output projection
@@ -221,10 +218,7 @@ pub const GroupedQueryAttention = struct {
         const repeat_factor = self.n_heads / self.n_kv_heads;
 
         const result_data = try self.allocator.alloc(f32, seq_len * self.n_heads * self.head_dim);
-        const result = Tensor(f32){
-            .data = result_data,
-            .shape = &[_]usize{ seq_len, self.n_heads, self.head_dim }
-        };
+        const result = Tensor(f32){ .data = result_data, .shape = &[_]usize{ seq_len, self.n_heads, self.head_dim } };
 
         // Repeat each KV head for multiple query heads
         for (0..seq_len) |s| {
@@ -234,10 +228,7 @@ pub const GroupedQueryAttention = struct {
                     const src_offset = s * self.n_kv_heads * self.head_dim + kv_head * self.head_dim;
                     const dst_offset = s * self.n_heads * self.head_dim + q_head * self.head_dim;
 
-                    @memcpy(
-                        result_data[dst_offset..dst_offset + self.head_dim],
-                        kv_tensor.data[src_offset..src_offset + self.head_dim]
-                    );
+                    @memcpy(result_data[dst_offset .. dst_offset + self.head_dim], kv_tensor.data[src_offset .. src_offset + self.head_dim]);
                 }
             }
         }
@@ -296,11 +287,10 @@ pub const GroupedQueryAttention = struct {
         return Tensor(f32){ .data = mask_data, .shape = &[_]usize{ seq_len, seq_len } };
     }
 
-    fn scaledDotProductAttention(self: *Self, q: Tensor(f32), k: Tensor(f32),
-                                 v: Tensor(f32), mask: Tensor(f32)) !Tensor(f32) {
-                                     _ = k;
-                                     _ = v;
-                                     _ = mask;
+    fn scaledDotProductAttention(self: *Self, q: Tensor(f32), k: Tensor(f32), v: Tensor(f32), mask: Tensor(f32)) !Tensor(f32) {
+        _ = k;
+        _ = v;
+        _ = mask;
         // Simplified attention computation
         const result_data = try self.allocator.alloc(f32, q.data.len);
         @memcpy(result_data, q.data);
@@ -310,9 +300,9 @@ pub const GroupedQueryAttention = struct {
 
 /// SwiGLU MLP used in Mistral
 pub const SwiGLUMLP = struct {
-    gate_proj: Tensor(f32),   // Gate projection
-    up_proj: Tensor(f32),     // Up projection
-    down_proj: Tensor(f32),   // Down projection
+    gate_proj: Tensor(f32), // Gate projection
+    up_proj: Tensor(f32), // Up projection
+    down_proj: Tensor(f32), // Down projection
     allocator: Allocator,
 
     const Self = @This();
@@ -449,10 +439,10 @@ pub const MistralBlock = struct {
 /// Full Mistral model
 pub const MistralModel = struct {
     config: MistralConfig,
-    embed_tokens: Tensor(f32),        // Token embeddings
-    blocks: []MistralBlock,           // Transformer blocks
+    embed_tokens: Tensor(f32), // Token embeddings
+    blocks: []MistralBlock, // Transformer blocks
     norm: neural_primitives.RMSNorm(f32), // Final RMS norm
-    lm_head: Tensor(f32),            // Output projection
+    lm_head: Tensor(f32), // Output projection
     allocator: Allocator,
 
     const Self = @This();
@@ -532,10 +522,7 @@ pub const MistralModel = struct {
             const token_id = input_ids[i];
             const src_start = token_id * self.config.d_model;
             const dst_start = i * self.config.d_model;
-            @memcpy(
-                emb_data[dst_start..dst_start + self.config.d_model],
-                self.embed_tokens.data[src_start..src_start + self.config.d_model]
-            );
+            @memcpy(emb_data[dst_start .. dst_start + self.config.d_model], self.embed_tokens.data[src_start .. src_start + self.config.d_model]);
         }
 
         return Tensor(f32){ .data = emb_data, .shape = &[_]usize{ seq_len, self.config.d_model } };
@@ -565,13 +552,12 @@ pub const MistralModel = struct {
         const approx_block_params = (
             // Attention: Q proj + reduced KV proj + O proj
             self.config.d_model * self.config.d_model + // Q
-            self.config.d_model * (self.config.n_kv_heads * self.config.d_model / self.config.n_heads) * 2 + // K,V
-            self.config.d_model * self.config.d_model + // O
-            // SwiGLU MLP: 3 projections
-            self.config.d_model * self.config.intermediate_size * 3 +
-            // RMSNorm weights
-            self.config.d_model * 2
-        );
+                self.config.d_model * (self.config.n_kv_heads * self.config.d_model / self.config.n_heads) * 2 + // K,V
+                self.config.d_model * self.config.d_model + // O
+                // SwiGLU MLP: 3 projections
+                self.config.d_model * self.config.intermediate_size * 3 +
+                // RMSNorm weights
+                self.config.d_model * 2);
         total += approx_block_params * self.config.n_layers;
 
         // Final norm + LM head

@@ -337,13 +337,7 @@ pub const StreamingGenerator = struct {
     }
 
     /// Stream with callback function
-    pub fn streamWithCallback(
-        self: *StreamingGenerator,
-        prompt: []const u8,
-        callback: StreamCallback,
-        error_callback: ?ErrorCallback,
-        user_data: ?*anyopaque
-    ) !void {
+    pub fn streamWithCallback(self: *StreamingGenerator, prompt: []const u8, callback: StreamCallback, error_callback: ?ErrorCallback, user_data: ?*anyopaque) !void {
         try self.startStreaming(prompt);
 
         while (self.is_streaming) {
@@ -438,13 +432,7 @@ pub const StreamingGenerator = struct {
             // Decode individual token to text
             const token_text = self.decodeToken(token_id) catch null;
 
-            const chunk = TokenChunk.init(
-                token_id,
-                token_text,
-                log_prob,
-                cumulative_log_prob,
-                @as(u32, @intCast(i))
-            );
+            const chunk = TokenChunk.init(token_id, token_text, log_prob, cumulative_log_prob, @as(u32, @intCast(i)));
 
             try self.buffer.push(chunk);
             self.status.update(1);

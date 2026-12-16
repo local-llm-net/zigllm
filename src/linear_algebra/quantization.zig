@@ -139,11 +139,7 @@ pub fn QuantizedTensor(comptime quant_type: QuantType) type {
 /// quantized = round((value - min) / scale)
 /// dequantized = quantized * scale + min
 /// ```
-pub fn quantizeTensor(
-    comptime target_type: QuantType,
-    tensor: Tensor(f32),
-    allocator: Allocator
-) !QuantizedTensor(target_type) {
+pub fn quantizeTensor(comptime target_type: QuantType, tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(target_type) {
     switch (target_type) {
         .Q4_0 => return quantizeQ4_0(tensor, allocator),
         .Q8_0 => return quantizeQ8_0(tensor, allocator),
@@ -207,7 +203,7 @@ fn quantizeQ4_0(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.Q4_
         // Store scale in data
         const block_start = block_idx * bytes_per_block;
         const scale_bytes = std.mem.asBytes(&scale_f16);
-        @memcpy(data[block_start..block_start + 2], scale_bytes);
+        @memcpy(data[block_start .. block_start + 2], scale_bytes);
 
         // Quantize and pack weights
         for (0..actual_block_size / 2) |pair_idx| {
@@ -281,7 +277,7 @@ fn quantizeQ8_0(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.Q8_
         // Store scale in data
         const block_start = block_idx * bytes_per_block;
         const scale_bytes = std.mem.asBytes(&scale);
-        @memcpy(data[block_start..block_start + 4], scale_bytes);
+        @memcpy(data[block_start .. block_start + 4], scale_bytes);
 
         // Quantize weights
         for (start_elem..end_elem) |i| {
@@ -335,10 +331,7 @@ fn quantizeINT8(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.INT
 
     // Quantize all elements
     for (tensor.data, 0..) |val, i| {
-        const quantized = std.math.clamp(
-            @as(i32, @intFromFloat(val / scale)) + zero_point,
-            0, 255
-        );
+        const quantized = std.math.clamp(@as(i32, @intFromFloat(val / scale)) + zero_point, 0, 255);
         data[i] = @intCast(quantized);
     }
 
@@ -362,11 +355,7 @@ fn quantizeINT8(tensor: Tensor(f32), allocator: Allocator) !QuantizedTensor(.INT
 ///
 /// This process introduces quantization error, but modern techniques
 /// minimize the impact through careful calibration.
-pub fn dequantizeTensor(
-    comptime source_type: QuantType,
-    quantized: QuantizedTensor(source_type),
-    allocator: Allocator
-) !Tensor(f32) {
+pub fn dequantizeTensor(comptime source_type: QuantType, quantized: QuantizedTensor(source_type), allocator: Allocator) !Tensor(f32) {
     var result = try Tensor(f32).init(allocator, quantized.shape);
 
     switch (source_type) {

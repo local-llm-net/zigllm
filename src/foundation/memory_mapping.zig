@@ -23,11 +23,11 @@ pub const MemoryMap = struct {
 
     /// Memory mapping flags
     pub const Flags = struct {
-        shared: bool = false,      // Share mapping with other processes
-        private: bool = true,      // Create private copy-on-write mapping
-        anonymous: bool = false,   // Create anonymous mapping (no file)
-        populate: bool = false,    // Populate page tables (pre-fault pages)
-        huge_pages: bool = false,  // Use huge pages if available
+        shared: bool = false, // Share mapping with other processes
+        private: bool = true, // Create private copy-on-write mapping
+        anonymous: bool = false, // Create anonymous mapping (no file)
+        populate: bool = false, // Populate page tables (pre-fault pages)
+        huge_pages: bool = false, // Use huge pages if available
     };
 
     /// Create memory mapping from file
@@ -206,8 +206,7 @@ pub const MemoryMap = struct {
     }
 
     /// Create tensor from mapped memory region
-    pub fn createTensor(self: *Self, comptime T: type, offset: usize,
-                       shape: []const usize) !Tensor(T) {
+    pub fn createTensor(self: *Self, comptime T: type, offset: usize, shape: []const usize) !Tensor(T) {
         const total_elements = blk: {
             var total: usize = 1;
             for (shape) |dim| total *= dim;
@@ -279,19 +278,19 @@ pub const MemoryMap = struct {
 
 /// Memory usage advice for kernel optimization
 pub const MemoryAdvice = enum {
-    Normal,     // No special treatment
-    Random,     // Expect random page references
+    Normal, // No special treatment
+    Random, // Expect random page references
     Sequential, // Expect sequential page references
-    WillNeed,   // Expect access in near future
-    DontNeed,   // Don't expect access in near future
+    WillNeed, // Expect access in near future
+    DontNeed, // Don't expect access in near future
 };
 
 /// Memory mapping statistics
 pub const MemoryStats = struct {
-    total_size: usize,        // Total mapped size
-    page_size: usize,         // System page size
-    num_pages: usize,         // Number of pages
-    is_locked: bool,          // Whether memory is locked
+    total_size: usize, // Total mapped size
+    page_size: usize, // System page size
+    num_pages: usize, // Number of pages
+    is_locked: bool, // Whether memory is locked
     estimated_resident: usize, // Estimated resident memory
 };
 
@@ -317,8 +316,7 @@ pub const ModelFileMapper = struct {
     }
 
     /// Load model file with memory mapping
-    pub fn loadModelFile(self: *Self, path: []const u8, lock_memory: bool,
-                        prefault: bool) !*MemoryMap {
+    pub fn loadModelFile(self: *Self, path: []const u8, lock_memory: bool, prefault: bool) !*MemoryMap {
         const protection = MemoryMap.Protection{
             .read = true,
             .write = false,
@@ -356,8 +354,7 @@ pub const ModelFileMapper = struct {
     }
 
     /// Create tensor from model file section
-    pub fn createModelTensor(self: *Self, mapping: *MemoryMap, comptime T: type,
-                            offset: usize, shape: []const usize) !Tensor(T) {
+    pub fn createModelTensor(self: *Self, mapping: *MemoryMap, comptime T: type, offset: usize, shape: []const usize) !Tensor(T) {
         _ = self; // No state needed for this operation
         return try mapping.createTensor(T, offset, shape);
     }
@@ -420,10 +417,8 @@ pub const GGUFMapper = struct {
         std.log.info("Loading GGUF file with memory mapping: {s}", .{path});
 
         // Load with memory mapping optimized for model inference
-        const mapping = try self.file_mapper.loadModelFile(
-            path,
-            lock_weights,  // Lock if requested
-            true          // Prefault pages for better performance
+        const mapping = try self.file_mapper.loadModelFile(path, lock_weights, // Lock if requested
+            true // Prefault pages for better performance
         );
 
         // Advise kernel that we'll access data sequentially initially,
@@ -437,9 +432,8 @@ pub const GGUFMapper = struct {
     }
 
     /// Create weight tensor from GGUF mapping
-    pub fn createWeightTensor(self: *Self, mapping: *MemoryMap, comptime T: type,
-                             offset: usize, shape: []const usize) !Tensor(T) {
-                                 _ = self;
+    pub fn createWeightTensor(self: *Self, mapping: *MemoryMap, comptime T: type, offset: usize, shape: []const usize) !Tensor(T) {
+        _ = self;
         const tensor = try mapping.createTensor(T, offset, shape);
 
         // For weight tensors, advise kernel we'll access randomly

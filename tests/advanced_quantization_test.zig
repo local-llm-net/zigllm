@@ -302,7 +302,7 @@ test "IQ compression ratios exceed K-quantization" {
 
     // IQ2 should compress better than Q4_K at similar quality
     try testing.expect(iq_quant.IQuantizer.getCompressionRatio(.IQ2_XS) >
-                      k_quant.KQuantizer.getCompressionRatio(.Q4_K));
+        k_quant.KQuantizer.getCompressionRatio(.Q4_K));
 }
 
 test "IQ quality retention with extreme compression" {
@@ -313,9 +313,9 @@ test "IQ quality retention with extreme compression" {
 
     // IQ4_NL should provide the best quality among IQ formats
     try testing.expect(iq_quant.IQuantizer.getQualityRetention(.IQ4_NL) >
-                      iq_quant.IQuantizer.getQualityRetention(.IQ2_XS));
+        iq_quant.IQuantizer.getQualityRetention(.IQ2_XS));
     try testing.expect(iq_quant.IQuantizer.getQualityRetention(.IQ2_XS) >
-                      iq_quant.IQuantizer.getQualityRetention(.IQ1_S));
+        iq_quant.IQuantizer.getQualityRetention(.IQ1_S));
 }
 
 test "Multi-block quantization consistency" {

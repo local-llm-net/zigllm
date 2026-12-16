@@ -241,7 +241,7 @@ test "attention head diversity" {
     }
 
     // Verify heads have different maximum positions
-    const max_positions = [_]usize{0, 1, 2, 0}; // Expected max positions
+    const max_positions = [_]usize{ 0, 1, 2, 0 }; // Expected max positions
     for (0..num_heads) |head| {
         var max_val: f32 = 0.0;
         var max_idx: usize = 0;

@@ -107,7 +107,7 @@ pub fn matmulSIMD(comptime T: type, a: Tensor(T), b: Tensor(T), allocator: Alloc
     if (k != b.shape[0]) return TensorError.IncompatibleShapes;
 
     // Create result tensor
-    var result = try Tensor(T).init(allocator, &[_]usize{m, n});
+    var result = try Tensor(T).init(allocator, &[_]usize{ m, n });
 
     // Choose implementation based on type and size
     switch (T) {
@@ -123,7 +123,7 @@ pub fn matmulSIMD(comptime T: type, a: Tensor(T), b: Tensor(T), allocator: Alloc
             const naive_result = try a.matmul(b, allocator);
             defer naive_result.deinit();
             @memcpy(result.data, naive_result.data);
-        }
+        },
     }
 
     return result;
@@ -231,9 +231,7 @@ fn matmulSIMD_f32_blocked(a: Tensor(f32), b: Tensor(f32), result: *Tensor(f32)) 
                 const block_k = @min(BLOCK_SIZE, k - bk);
 
                 // Process this block using SIMD
-                try matmulBlockSIMD(a, b, result,
-                                  bi, bj, bk,
-                                  block_m, block_n, block_k);
+                try matmulBlockSIMD(a, b, result, bi, bj, bk, block_m, block_n, block_k);
             }
         }
     }
@@ -249,10 +247,7 @@ fn matmulSIMD_f32_blocked(a: Tensor(f32), b: Tensor(f32), result: *Tensor(f32)) 
 ///
 /// Modern CPUs can execute multiple FMA operations per cycle,
 /// so we structure the code to expose this parallelism.
-fn matmulBlockSIMD(a: Tensor(f32), b: Tensor(f32), result: *Tensor(f32),
-                  start_i: usize, start_j: usize, start_k: usize,
-                  block_m: usize, block_n: usize, block_k: usize) !void {
-
+fn matmulBlockSIMD(a: Tensor(f32), b: Tensor(f32), result: *Tensor(f32), start_i: usize, start_j: usize, start_k: usize, block_m: usize, block_n: usize, block_k: usize) !void {
     const simd_width = simd_config.f32_width;
     const VectorType = @Vector(simd_width, f32);
 
@@ -337,16 +332,16 @@ pub fn benchmarkMatrixOperations(allocator: Allocator) !void {
     print("Linear Algebra Layer Performance Analysis\n");
     print("========================================\n\n");
 
-    const sizes = [_]usize{128, 256, 512, 1024};
+    const sizes = [_]usize{ 128, 256, 512, 1024 };
 
     for (sizes) |size| {
-        print("Matrix Size: {d}x{d}\n", .{size, size});
+        print("Matrix Size: {d}x{d}\n", .{ size, size });
         print("-------------------\n");
 
         // Create test matrices
-        var a = try Tensor(f32).init(allocator, &[_]usize{size, size});
+        var a = try Tensor(f32).init(allocator, &[_]usize{ size, size });
         defer a.deinit();
-        var b = try Tensor(f32).init(allocator, &[_]usize{size, size});
+        var b = try Tensor(f32).init(allocator, &[_]usize{ size, size });
         defer b.deinit();
 
         a.fill(1.0);
@@ -374,8 +369,8 @@ pub fn benchmarkMatrixOperations(allocator: Allocator) !void {
         const simd_gflops = @as(f64, @floatFromInt(ops)) / (@as(f64, @floatFromInt(simd_time)) / 1e6) / 1e9;
         const speedup = @as(f64, @floatFromInt(naive_time)) / @as(f64, @floatFromInt(simd_time));
 
-        print("  Naive:     {d:6.1} μs, {d:5.1} GFLOPS\n", .{@as(f64, @floatFromInt(naive_time)), naive_gflops});
-        print("  SIMD:      {d:6.1} μs, {d:5.1} GFLOPS\n", .{@as(f64, @floatFromInt(simd_time)), simd_gflops});
+        print("  Naive:     {d:6.1} μs, {d:5.1} GFLOPS\n", .{ @as(f64, @floatFromInt(naive_time)), naive_gflops });
+        print("  SIMD:      {d:6.1} μs, {d:5.1} GFLOPS\n", .{ @as(f64, @floatFromInt(simd_time)), simd_gflops });
         print("  Speedup:   {d:5.1}x\n", .{speedup});
         print("\n");
     }
@@ -389,16 +384,16 @@ test "SIMD matrix multiplication correctness" {
     const allocator = testing.allocator;
 
     // Test with small matrices first
-    var a = try Tensor(f32).init(allocator, &[_]usize{4, 4});
+    var a = try Tensor(f32).init(allocator, &[_]usize{ 4, 4 });
     defer a.deinit();
-    var b = try Tensor(f32).init(allocator, &[_]usize{4, 4});
+    var b = try Tensor(f32).init(allocator, &[_]usize{ 4, 4 });
     defer b.deinit();
 
     // Fill with known values
     for (0..4) |i| {
         for (0..4) |j| {
-            try a.set(&[_]usize{i, j}, @as(f32, @floatFromInt(i + j)));
-            try b.set(&[_]usize{i, j}, if (i == j) 1.0 else 0.0); // Identity matrix
+            try a.set(&[_]usize{ i, j }, @as(f32, @floatFromInt(i + j)));
+            try b.set(&[_]usize{ i, j }, if (i == j) 1.0 else 0.0); // Identity matrix
         }
     }
 
@@ -412,8 +407,8 @@ test "SIMD matrix multiplication correctness" {
     // Results should be identical (A * I = A)
     for (0..4) |i| {
         for (0..4) |j| {
-            const naive_val = try naive_result.get(&[_]usize{i, j});
-            const simd_val = try simd_result.get(&[_]usize{i, j});
+            const naive_val = try naive_result.get(&[_]usize{ i, j });
+            const simd_val = try simd_result.get(&[_]usize{ i, j });
             try testing.expectApproxEqRel(naive_val, simd_val, 1e-6);
         }
     }
@@ -434,18 +429,18 @@ test "SIMD configuration detection" {
         },
         else => {
             // No specific requirements for other architectures
-        }
+        },
     }
 }
 
 test "aligned tensor creation" {
     const allocator = testing.allocator;
 
-    var tensor = try createAlignedTensor(f32, allocator, &[_]usize{64, 64});
+    var tensor = try createAlignedTensor(f32, allocator, &[_]usize{ 64, 64 });
     defer tensor.deinit();
 
     // Verify tensor functionality (alignment verification removed for simplicity)
     tensor.fill(3.14);
-    try testing.expectEqual(@as(f32, 3.14), try tensor.get(&[_]usize{0, 0}));
-    try testing.expectEqual(@as(f32, 3.14), try tensor.get(&[_]usize{63, 63}));
+    try testing.expectEqual(@as(f32, 3.14), try tensor.get(&[_]usize{ 0, 0 }));
+    try testing.expectEqual(@as(f32, 3.14), try tensor.get(&[_]usize{ 63, 63 }));
 }

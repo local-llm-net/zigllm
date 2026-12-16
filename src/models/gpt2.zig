@@ -8,20 +8,20 @@ const Tensor = foundation.Tensor;
 
 /// GPT-2 model configuration variants
 pub const GPT2Variant = enum {
-    GPT2_124M,  // 124M parameters (small)
-    GPT2_355M,  // 355M parameters (medium)
-    GPT2_774M,  // 774M parameters (large)
+    GPT2_124M, // 124M parameters (small)
+    GPT2_355M, // 355M parameters (medium)
+    GPT2_774M, // 774M parameters (large)
     GPT2_1558M, // 1.5B parameters (xl)
 };
 
 /// GPT-2 specific configuration
 pub const GPT2Config = struct {
-    d_model: usize,         // Model dimension
-    n_heads: usize,         // Number of attention heads
-    n_layers: usize,        // Number of transformer layers
-    vocab_size: usize,      // Vocabulary size
-    max_seq_len: usize,     // Maximum sequence length
-    dropout: f32,           // Dropout rate (for training)
+    d_model: usize, // Model dimension
+    n_heads: usize, // Number of attention heads
+    n_layers: usize, // Number of transformer layers
+    vocab_size: usize, // Vocabulary size
+    max_seq_len: usize, // Maximum sequence length
+    dropout: f32, // Dropout rate (for training)
 
     /// Create configuration for specific GPT-2 variant
     pub fn fromVariant(variant: GPT2Variant) GPT2Config {
@@ -30,7 +30,7 @@ pub const GPT2Config = struct {
                 .d_model = 768,
                 .n_heads = 12,
                 .n_layers = 12,
-                .vocab_size = 50257,  // GPT-2 vocabulary size
+                .vocab_size = 50257, // GPT-2 vocabulary size
                 .max_seq_len = 1024,
                 .dropout = 0.1,
             },
@@ -70,20 +70,20 @@ pub const GPT2Config = struct {
             .vocab_size = self.vocab_size,
             .max_seq_len = self.max_seq_len,
             .intermediate_size = self.d_model * 4, // GPT-2 uses 4x expansion
-            .rope_dim = 0,        // GPT-2 uses learned positional embeddings
-            .rope_freq_base = 0,  // Not applicable
-            .eps = 1e-5,          // LayerNorm epsilon
+            .rope_dim = 0, // GPT-2 uses learned positional embeddings
+            .rope_freq_base = 0, // Not applicable
+            .eps = 1e-5, // LayerNorm epsilon
         };
     }
 };
 
 /// GPT-2 Transformer Block
 pub const GPT2Block = struct {
-    ln_1: neural_primitives.LayerNorm(f32),      // Pre-attention layer norm
-    attn: transformers.MultiHeadAttention(f32),   // Multi-head self-attention
-    ln_2: neural_primitives.LayerNorm(f32),      // Pre-MLP layer norm
-    mlp_c_fc: Tensor(f32),                       // MLP projection to intermediate
-    mlp_c_proj: Tensor(f32),                     // MLP projection back to d_model
+    ln_1: neural_primitives.LayerNorm(f32), // Pre-attention layer norm
+    attn: transformers.MultiHeadAttention(f32), // Multi-head self-attention
+    ln_2: neural_primitives.LayerNorm(f32), // Pre-MLP layer norm
+    mlp_c_fc: Tensor(f32), // MLP projection to intermediate
+    mlp_c_proj: Tensor(f32), // MLP projection back to d_model
     config: GPT2Config,
     allocator: Allocator,
 
@@ -98,12 +98,7 @@ pub const GPT2Block = struct {
         const ln_2 = try neural_primitives.LayerNorm(f32).init(config.d_model, 1e-5, allocator);
 
         // Initialize attention
-        const attn = try transformers.MultiHeadAttention(f32).init(
-            config.d_model,
-            config.n_heads,
-            head_dim,
-            allocator
-        );
+        const attn = try transformers.MultiHeadAttention(f32).init(config.d_model, config.n_heads, head_dim, allocator);
 
         // Initialize MLP weights
         const mlp_fc_data = try allocator.alloc(f32, config.d_model * intermediate_size);
@@ -124,15 +119,9 @@ pub const GPT2Block = struct {
             w.* = random.floatNorm(f32) * scale_proj;
         }
 
-        const mlp_c_fc = Tensor(f32){
-            .data = mlp_fc_data,
-            .shape = &[_]usize{ config.d_model, intermediate_size }
-        };
+        const mlp_c_fc = Tensor(f32){ .data = mlp_fc_data, .shape = &[_]usize{ config.d_model, intermediate_size } };
 
-        const mlp_c_proj = Tensor(f32){
-            .data = mlp_proj_data,
-            .shape = &[_]usize{ intermediate_size, config.d_model }
-        };
+        const mlp_c_proj = Tensor(f32){ .data = mlp_proj_data, .shape = &[_]usize{ intermediate_size, config.d_model } };
 
         return Self{
             .ln_1 = ln_1,
@@ -228,11 +217,11 @@ pub const GPT2Block = struct {
 /// Full GPT-2 model implementation
 pub const GPT2Model = struct {
     config: GPT2Config,
-    token_embeddings: Tensor(f32),        // Token embeddings (vocab_size x d_model)
-    position_embeddings: Tensor(f32),     // Learned position embeddings (max_seq_len x d_model)
-    blocks: []GPT2Block,                  // Transformer blocks
+    token_embeddings: Tensor(f32), // Token embeddings (vocab_size x d_model)
+    position_embeddings: Tensor(f32), // Learned position embeddings (max_seq_len x d_model)
+    blocks: []GPT2Block, // Transformer blocks
     ln_f: neural_primitives.LayerNorm(f32), // Final layer norm
-    lm_head: Tensor(f32),                 // Language modeling head (d_model x vocab_size)
+    lm_head: Tensor(f32), // Language modeling head (d_model x vocab_size)
     allocator: Allocator,
 
     const Self = @This();
@@ -249,10 +238,7 @@ pub const GPT2Model = struct {
             emb.* = random.floatNorm(f32) * emb_scale;
         }
 
-        const token_embeddings = Tensor(f32){
-            .data = token_emb_data,
-            .shape = &[_]usize{ config.vocab_size, config.d_model }
-        };
+        const token_embeddings = Tensor(f32){ .data = token_emb_data, .shape = &[_]usize{ config.vocab_size, config.d_model } };
 
         // Initialize position embeddings
         const pos_emb_data = try allocator.alloc(f32, config.max_seq_len * config.d_model);
@@ -260,10 +246,7 @@ pub const GPT2Model = struct {
             emb.* = random.floatNorm(f32) * emb_scale;
         }
 
-        const position_embeddings = Tensor(f32){
-            .data = pos_emb_data,
-            .shape = &[_]usize{ config.max_seq_len, config.d_model }
-        };
+        const position_embeddings = Tensor(f32){ .data = pos_emb_data, .shape = &[_]usize{ config.max_seq_len, config.d_model } };
 
         // Initialize transformer blocks
         const blocks = try allocator.alloc(GPT2Block, config.n_layers);
@@ -279,10 +262,7 @@ pub const GPT2Model = struct {
         // Initialize LM head with same values as token embeddings (weight tying)
         @memcpy(lm_head_data, token_emb_data);
 
-        const lm_head = Tensor(f32){
-            .data = lm_head_data,
-            .shape = &[_]usize{ config.d_model, config.vocab_size }
-        };
+        const lm_head = Tensor(f32){ .data = lm_head_data, .shape = &[_]usize{ config.d_model, config.vocab_size } };
 
         return Self{
             .config = config,
@@ -360,10 +340,7 @@ pub const GPT2Model = struct {
             @memcpy(emb_data[dest_start..dest_end], self.token_embeddings.data[emb_start..emb_end]);
         }
 
-        return Tensor(f32){
-            .data = emb_data,
-            .shape = &[_]usize{ seq_len, self.config.d_model }
-        };
+        return Tensor(f32){ .data = emb_data, .shape = &[_]usize{ seq_len, self.config.d_model } };
     }
 
     /// Get position embeddings for sequence
@@ -380,10 +357,7 @@ pub const GPT2Model = struct {
             @memcpy(pos_data[dest_start..dest_end], self.position_embeddings.data[pos_start..pos_end]);
         }
 
-        return Tensor(f32){
-            .data = pos_data,
-            .shape = &[_]usize{ seq_len, self.config.d_model }
-        };
+        return Tensor(f32){ .data = pos_data, .shape = &[_]usize{ seq_len, self.config.d_model } };
     }
 
     /// Add token and position embeddings
@@ -394,10 +368,7 @@ pub const GPT2Model = struct {
             result_data[i] = token_emb.data[i] + pos_emb.data[i];
         }
 
-        return Tensor(f32){
-            .data = result_data,
-            .shape = token_emb.shape
-        };
+        return Tensor(f32){ .data = result_data, .shape = token_emb.shape };
     }
 
     /// Calculate total number of parameters
@@ -414,12 +385,11 @@ pub const GPT2Model = struct {
         const block_params = (
             // Attention weights (Q, K, V projections + output projection)
             4 * self.config.d_model * self.config.d_model +
-            // MLP weights
-            self.config.d_model * (self.config.d_model * 4) + // c_fc
-            (self.config.d_model * 4) * self.config.d_model +  // c_proj
-            // Layer norm parameters (weight + bias) x 2
-            2 * 2 * self.config.d_model
-        );
+                // MLP weights
+                self.config.d_model * (self.config.d_model * 4) + // c_fc
+                (self.config.d_model * 4) * self.config.d_model + // c_proj
+                // Layer norm parameters (weight + bias) x 2
+                2 * 2 * self.config.d_model);
         total += block_params * self.config.n_layers;
 
         // Final layer norm
@@ -436,16 +406,12 @@ pub const GPT2Model = struct {
         const param_count = self.parameterCount();
         const param_millions = @as(f32, @floatFromInt(param_count)) / 1_000_000.0;
 
-        return std.fmt.allocPrint(allocator,
-            "GPT-2 Model:\n" ++
+        return std.fmt.allocPrint(allocator, "GPT-2 Model:\n" ++
             "  Parameters: {d:.1f}M\n" ++
             "  Layers: {d}\n" ++
             "  Heads: {d}\n" ++
             "  Model dim: {d}\n" ++
             "  Vocab size: {d}\n" ++
-            "  Max sequence length: {d}\n",
-            .{ param_millions, self.config.n_layers, self.config.n_heads,
-               self.config.d_model, self.config.vocab_size, self.config.max_seq_len }
-        );
+            "  Max sequence length: {d}\n", .{ param_millions, self.config.n_layers, self.config.n_heads, self.config.d_model, self.config.vocab_size, self.config.max_seq_len });
     }
 };

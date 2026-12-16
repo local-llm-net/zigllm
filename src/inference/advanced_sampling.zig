@@ -5,38 +5,38 @@ const Tensor = foundation.Tensor;
 
 /// Advanced sampling strategies beyond basic top-k/top-p
 pub const AdvancedSamplingType = enum {
-    Mirostat,        // Mirostat sampling (v1 and v2)
-    Typical,         // Typical sampling
-    TailFree,        // Tail-free sampling
-    LocallyTypical,  // Locally typical sampling
-    Classifier,      // Classifier-free guidance
-    Contrastive,     // Contrastive search
+    Mirostat, // Mirostat sampling (v1 and v2)
+    Typical, // Typical sampling
+    TailFree, // Tail-free sampling
+    LocallyTypical, // Locally typical sampling
+    Classifier, // Classifier-free guidance
+    Contrastive, // Contrastive search
 };
 
 /// Mirostat sampling parameters
 pub const MirostatConfig = struct {
     version: enum { V1, V2 },
-    tau: f32,           // Target entropy/perplexity
-    eta: f32,           // Learning rate for adjusting tau
-    epsilon: f32,       // Convergence threshold
+    tau: f32, // Target entropy/perplexity
+    eta: f32, // Learning rate for adjusting tau
+    epsilon: f32, // Convergence threshold
     max_iterations: u32, // Maximum adaptation iterations
 };
 
 /// Typical sampling configuration
 pub const TypicalConfig = struct {
-    mass: f32,          // Typical mass threshold (0.0-1.0)
-    min_tokens: u32,    // Minimum tokens to keep
+    mass: f32, // Typical mass threshold (0.0-1.0)
+    min_tokens: u32, // Minimum tokens to keep
 };
 
 /// Tail-free sampling configuration
 pub const TailFreeConfig = struct {
-    z: f32,             // Tail-free parameter (0.0-1.0)
-    min_tokens: u32,    // Minimum tokens to keep
+    z: f32, // Tail-free parameter (0.0-1.0)
+    min_tokens: u32, // Minimum tokens to keep
 };
 
 /// Locally typical sampling configuration
 pub const LocallyTypicalConfig = struct {
-    mass: f32,          // Local typical mass
+    mass: f32, // Local typical mass
     entropy_threshold: f32, // Entropy threshold for locality
 };
 
@@ -294,9 +294,9 @@ pub const AdvancedSampler = struct {
 
             // Local contribution considers both information content and local context
             local_contributions[i] = if (global_entropy > config.entropy_threshold)
-                @abs(information - global_entropy)  // High entropy: prefer typical
+                @abs(information - global_entropy) // High entropy: prefer typical
             else
-                information;  // Low entropy: prefer high information content
+                information; // Low entropy: prefer high information content
         }
 
         // Sort by local contribution (ascending for typical-like selection)
@@ -436,7 +436,7 @@ pub const AdvancedSampler = struct {
             values: []const f32,
 
             pub fn lessThan(context: @This(), a: u32, b: u32) bool {
-                return context.values[a] > context.values[b];  // Note: reversed for descending
+                return context.values[a] > context.values[b]; // Note: reversed for descending
             }
         };
 

@@ -19,14 +19,14 @@ const quantization = @import("../linear_algebra/quantization.zig");
 // BLOOM Model Configuration
 pub const BloomConfig = struct {
     vocab_size: u32 = 250880,
-    n_ctx: u32 = 2048,        // context length
-    n_embd: u32 = 14336,      // embedding dimensions
-    n_head: u32 = 112,        // attention heads
-    n_layer: u32 = 70,        // transformer layers
+    n_ctx: u32 = 2048, // context length
+    n_embd: u32 = 14336, // embedding dimensions
+    n_head: u32 = 112, // attention heads
+    n_layer: u32 = 70, // transformer layers
     use_cache: bool = true,
     layer_norm_epsilon: f32 = 1e-5,
     initializer_range: f32 = 0.02,
-    use_alibi: bool = true,   // Use ALiBi attention bias
+    use_alibi: bool = true, // Use ALiBi attention bias
     attention_dropout: f32 = 0.0,
     hidden_dropout: f32 = 0.0,
 
@@ -155,7 +155,7 @@ pub const ALiBi = struct {
 pub const BloomAttention = struct {
     config: BloomConfig,
     query_key_value: Tensor, // fused QKV projection
-    dense: Tensor,           // output projection
+    dense: Tensor, // output projection
     alibi: ALiBi,
     allocator: std.mem.Allocator,
 
@@ -214,11 +214,7 @@ pub const BloomAttention = struct {
         const alibi_bias = try self.alibi.getBias(@intCast(seq_len));
 
         // Perform attention with ALiBi bias
-        var attn_output = try self.scaledDotProductAttentionWithBias(
-            &q, &k, &v,
-            alibi_bias,
-            @sqrt(@as(f32, @floatFromInt(head_dim)))
-        );
+        var attn_output = try self.scaledDotProductAttentionWithBias(&q, &k, &v, alibi_bias, @sqrt(@as(f32, @floatFromInt(head_dim))));
         defer attn_output.deinit();
 
         // Reshape back to original dimensions
@@ -305,8 +301,8 @@ pub const BloomAttention = struct {
 // BLOOM MLP Block
 pub const BloomMLP = struct {
     config: BloomConfig,
-    dense_h_to_4h: Tensor,   // up projection
-    dense_4h_to_h: Tensor,   // down projection
+    dense_h_to_4h: Tensor, // up projection
+    dense_4h_to_h: Tensor, // down projection
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, config: BloomConfig) !BloomMLP {
@@ -394,11 +390,11 @@ pub const BloomBlock = struct {
 // Complete BLOOM Model
 pub const BloomModel = struct {
     config: BloomConfig,
-    word_embeddings: Tensor,                    // token embeddings
+    word_embeddings: Tensor, // token embeddings
     word_embeddings_layernorm: normalization.LayerNorm, // embedding layer norm
-    h: []BloomBlock,                           // transformer blocks
-    ln_f: normalization.LayerNorm,             // final layer norm
-    lm_head: Tensor,                           // language modeling head
+    h: []BloomBlock, // transformer blocks
+    ln_f: normalization.LayerNorm, // final layer norm
+    lm_head: Tensor, // language modeling head
     allocator: std.mem.Allocator,
 
     pub fn init(allocator: std.mem.Allocator, config: BloomConfig) !BloomModel {

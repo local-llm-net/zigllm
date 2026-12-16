@@ -19,10 +19,10 @@ const normalization = @import("../neural_primitives/normalization.zig");
 
 // Expert Types
 pub const ExpertType = enum {
-    feed_forward,    // Standard FFN expert
-    attention,       // Attention-based expert
-    hybrid,          // Combined attention + FFN expert
-    custom,          // User-defined expert
+    feed_forward, // Standard FFN expert
+    attention, // Attention-based expert
+    hybrid, // Combined attention + FFN expert
+    custom, // User-defined expert
 
     pub fn toString(self: ExpertType) []const u8 {
         return switch (self) {
@@ -36,10 +36,10 @@ pub const ExpertType = enum {
 
 // Routing Algorithm Types
 pub const RoutingAlgorithm = enum {
-    top_k,           // Standard Top-K routing (original MoE)
-    switch_routing,  // Switch Transformer routing
-    expert_choice,   // Expert Choice routing (GLaM)
-    hash_routing,    // Hash-based routing (BASE layers)
+    top_k, // Standard Top-K routing (original MoE)
+    switch_routing, // Switch Transformer routing
+    expert_choice, // Expert Choice routing (GLaM)
+    hash_routing, // Hash-based routing (BASE layers)
     learned_routing, // Fully learned routing
 
     pub fn getDescription(self: RoutingAlgorithm) []const u8 {
@@ -56,14 +56,14 @@ pub const RoutingAlgorithm = enum {
 // MoE Configuration
 pub const MoEConfig = struct {
     num_experts: u32,
-    expert_capacity: u32,        // Maximum tokens per expert
-    top_k: u32 = 2,             // Number of experts per token
+    expert_capacity: u32, // Maximum tokens per expert
+    top_k: u32 = 2, // Number of experts per token
     expert_type: ExpertType = .feed_forward,
     routing_algorithm: RoutingAlgorithm = .top_k,
 
     // Architecture parameters
     hidden_size: u32,
-    expert_hidden_size: u32,    // Hidden size within each expert
+    expert_hidden_size: u32, // Hidden size within each expert
 
     // Load balancing
     load_balancing_weight: f32 = 0.01,
@@ -110,9 +110,9 @@ pub const Expert = struct {
     expert_id: u32,
 
     // Feed-forward components
-    w1: ?Tensor = null,  // Input projection
-    w2: ?Tensor = null,  // Output projection
-    w3: ?Tensor = null,  // Gate projection (for SwiGLU)
+    w1: ?Tensor = null, // Input projection
+    w2: ?Tensor = null, // Output projection
+    w3: ?Tensor = null, // Gate projection (for SwiGLU)
 
     // Attention components (for attention experts)
     q_proj: ?Tensor = null,
@@ -260,7 +260,7 @@ pub const Expert = struct {
 
 // Gating Network
 pub const GatingNetwork = struct {
-    router_weights: Tensor,    // [hidden_size, num_experts]
+    router_weights: Tensor, // [hidden_size, num_experts]
     config: MoEConfig,
     allocator: std.mem.Allocator,
 
@@ -528,10 +528,10 @@ pub const GatingNetwork = struct {
 
 // Routing Output Structure
 pub const RoutingOutput = struct {
-    expert_indices: [][]u32,    // [batch_size][k] - expert indices for each token
-    expert_weights: [][]f32,    // [batch_size][k] - expert weights for each token
-    routing_probs: Tensor,      // [batch_size, num_experts] - full routing probabilities
-    load_balancing_loss: f32,   // Load balancing loss for training
+    expert_indices: [][]u32, // [batch_size][k] - expert indices for each token
+    expert_weights: [][]f32, // [batch_size][k] - expert weights for each token
+    routing_probs: Tensor, // [batch_size, num_experts] - full routing probabilities
+    load_balancing_loss: f32, // Load balancing loss for training
     allocator: std.mem.Allocator,
 
     pub fn deinit(self: *RoutingOutput) void {

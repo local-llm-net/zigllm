@@ -66,13 +66,13 @@ pub fn main() !void {
 
     // Calculate new parity percentages
     const quantization_parity = @as(f32, 3 + 12) / 30.0 * 100; // K-quant + IQ methods vs llama.cpp
-    const architecture_parity = @as(f32, 3) / 100.0 * 100;     // GPT-2, Mistral, LLaMA vs llama.cpp
-    const sampling_parity = @as(f32, 8) / 10.0 * 100;          // Advanced methods vs llama.cpp
-    const memory_parity = 90.0;                                 // mmap/mlock support
-    const constraint_parity = 100.0;                            // Grammar constraints (new feature)
+    const architecture_parity = @as(f32, 3) / 100.0 * 100; // GPT-2, Mistral, LLaMA vs llama.cpp
+    const sampling_parity = @as(f32, 8) / 10.0 * 100; // Advanced methods vs llama.cpp
+    const memory_parity = 90.0; // mmap/mlock support
+    const constraint_parity = 100.0; // Grammar constraints (new feature)
 
     const overall_production_parity = (quantization_parity + architecture_parity +
-                                     sampling_parity + memory_parity + constraint_parity) / 5.0;
+        sampling_parity + memory_parity + constraint_parity) / 5.0;
 
     std.debug.print("🎭 Updated llama.cpp Parity:\n", .{});
     std.debug.print("   • Quantization: {d:.1}% (was 30%, now {d:.1}%)\n", .{ quantization_parity, quantization_parity });

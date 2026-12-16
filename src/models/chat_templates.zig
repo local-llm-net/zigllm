@@ -465,20 +465,25 @@ pub const ChatTemplateManager = struct {
         defer if (lower_name.ptr != model_name.ptr) std.heap.page_allocator.free(lower_name);
 
         if (std.mem.indexOf(u8, lower_name, "llama-3") != null or
-            std.mem.indexOf(u8, lower_name, "llama3") != null) {
+            std.mem.indexOf(u8, lower_name, "llama3") != null)
+        {
             return .Llama3;
         } else if (std.mem.indexOf(u8, lower_name, "code-llama") != null or
-                   std.mem.indexOf(u8, lower_name, "codellama") != null) {
+            std.mem.indexOf(u8, lower_name, "codellama") != null)
+        {
             return .CodeLlama;
         } else if (std.mem.indexOf(u8, lower_name, "llama-2") != null or
-                   std.mem.indexOf(u8, lower_name, "llama2") != null or
-                   std.mem.indexOf(u8, lower_name, "llama") != null) {
+            std.mem.indexOf(u8, lower_name, "llama2") != null or
+            std.mem.indexOf(u8, lower_name, "llama") != null)
+        {
             return .Llama2;
         } else if (std.mem.indexOf(u8, lower_name, "mistral") != null or
-                   std.mem.indexOf(u8, lower_name, "mixtral") != null) {
+            std.mem.indexOf(u8, lower_name, "mixtral") != null)
+        {
             return .Mistral;
         } else if (std.mem.indexOf(u8, lower_name, "gpt-4") != null or
-                   std.mem.indexOf(u8, lower_name, "gpt4") != null) {
+            std.mem.indexOf(u8, lower_name, "gpt4") != null)
+        {
             return .GPT4;
         } else if (std.mem.indexOf(u8, lower_name, "alpaca") != null) {
             return .Alpaca;
@@ -500,7 +505,8 @@ pub const ChatTemplateManager = struct {
 
         const all_templates = [_]TemplateType{
             .Llama2, .CodeLlama, .Llama3, .Mistral, .ChatML,
-            .Alpaca, .Vicuna, .Orca, .GPT4, .Claude, .Custom,
+            .Alpaca, .Vicuna,    .Orca,   .GPT4,    .Claude,
+            .Custom,
         };
 
         for (all_templates) |template_type| {
@@ -563,9 +569,8 @@ pub const ChatTemplateUtils = struct {
     }
 
     /// Truncate conversation to fit context window
-    pub fn truncateConversation(messages: []const ChatMessage, max_tokens: usize,
-                               allocator: Allocator, template: ChatTemplate) ![]ChatMessage {
-                                   _ = template;
+    pub fn truncateConversation(messages: []const ChatMessage, max_tokens: usize, allocator: Allocator, template: ChatTemplate) ![]ChatMessage {
+        _ = template;
         var result: std.ArrayList(ChatMessage) = .empty;
         defer result.deinit(allocator);
 

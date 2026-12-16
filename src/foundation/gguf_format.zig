@@ -91,28 +91,28 @@ pub const GGMLType = enum(u32) {
         return switch (self) {
             .f32 => 4,
             .f16, .bf16 => 2,
-            .q4_0 => 20,      // 16 4-bit values + 2 bytes for scale
-            .q4_1 => 24,      // 16 4-bit values + 2 bytes scale + 2 bytes min
-            .q5_0 => 24,      // 32 5-bit values + 4 bytes for scale
-            .q5_1 => 28,      // 32 5-bit values + 4 bytes scale + 4 bytes min
-            .q8_0 => 36,      // 32 8-bit values + 4 bytes for scale
-            .q8_1 => 40,      // 32 8-bit values + 4 bytes scale + 4 bytes sum
-            .q2_k => 82,      // K-quantization block for Q2
-            .q3_k => 110,     // K-quantization block for Q3
-            .q4_k => 144,     // K-quantization block for Q4
-            .q5_k => 176,     // K-quantization block for Q5
-            .q6_k => 208,     // K-quantization block for Q6
-            .q8_k => 256,     // K-quantization block for Q8
-            .iq2_xxs => 66,   // IQ2_XXS block size
-            .iq2_xs => 74,    // IQ2_XS block size
-            .iq3_xxs => 98,   // IQ3_XXS block size
-            .iq1_s => 50,     // IQ1_S block size
-            .iq4_nl => 144,   // IQ4_NL block size
-            .iq3_s => 110,    // IQ3_S block size
-            .iq2_s => 82,     // IQ2_S block size
-            .iq4_xs => 144,   // IQ4_XS block size
-            .iq1_m => 56,     // IQ1_M block size
-            .iq4_ks => 144,   // IQ4_KS block size
+            .q4_0 => 20, // 16 4-bit values + 2 bytes for scale
+            .q4_1 => 24, // 16 4-bit values + 2 bytes scale + 2 bytes min
+            .q5_0 => 24, // 32 5-bit values + 4 bytes for scale
+            .q5_1 => 28, // 32 5-bit values + 4 bytes scale + 4 bytes min
+            .q8_0 => 36, // 32 8-bit values + 4 bytes for scale
+            .q8_1 => 40, // 32 8-bit values + 4 bytes scale + 4 bytes sum
+            .q2_k => 82, // K-quantization block for Q2
+            .q3_k => 110, // K-quantization block for Q3
+            .q4_k => 144, // K-quantization block for Q4
+            .q5_k => 176, // K-quantization block for Q5
+            .q6_k => 208, // K-quantization block for Q6
+            .q8_k => 256, // K-quantization block for Q8
+            .iq2_xxs => 66, // IQ2_XXS block size
+            .iq2_xs => 74, // IQ2_XS block size
+            .iq3_xxs => 98, // IQ3_XXS block size
+            .iq1_s => 50, // IQ1_S block size
+            .iq4_nl => 144, // IQ4_NL block size
+            .iq3_s => 110, // IQ3_S block size
+            .iq2_s => 82, // IQ2_S block size
+            .iq4_xs => 144, // IQ4_XS block size
+            .iq1_m => 56, // IQ1_M block size
+            .iq4_ks => 144, // IQ4_KS block size
         };
     }
 
@@ -719,7 +719,7 @@ pub const GGUFModelLoader = struct {
 
         while (input_idx + type_size <= raw_data.len) {
             // Read scale (f32)
-            const scale_bytes = raw_data[input_idx..input_idx + 4];
+            const scale_bytes = raw_data[input_idx .. input_idx + 4];
             const scale = std.mem.bytesToValue(f32, scale_bytes[0..4]);
             input_idx += 4;
 
@@ -754,16 +754,16 @@ pub const GGUFModelLoader = struct {
 
     fn dequantizeQ4_1(self: *GGUFModelLoader, raw_data: []const u8, tensor: *Tensor) !void {
         _ = self;
-                const type_size = 24; // 16 4-bit values (8 bytes) + 4 bytes scale + 4 bytes min
+        const type_size = 24; // 16 4-bit values (8 bytes) + 4 bytes scale + 4 bytes min
 
         var output_idx: usize = 0;
         var input_idx: usize = 0;
 
         while (input_idx + type_size <= raw_data.len) {
             // Read scale and min (both f32)
-            const scale = std.mem.bytesToValue(f32, raw_data[input_idx..input_idx + 4][0..4]);
+            const scale = std.mem.bytesToValue(f32, raw_data[input_idx .. input_idx + 4][0..4]);
             input_idx += 4;
-            const min = std.mem.bytesToValue(f32, raw_data[input_idx..input_idx + 4][0..4]);
+            const min = std.mem.bytesToValue(f32, raw_data[input_idx .. input_idx + 4][0..4]);
             input_idx += 4;
 
             // Read 16 packed 4-bit values (8 bytes)
@@ -799,7 +799,7 @@ pub const GGUFModelLoader = struct {
 
         while (input_idx + type_size <= raw_data.len) {
             // Read scale (f32)
-            const scale = std.mem.bytesToValue(f32, raw_data[input_idx..input_idx + 4][0..4]);
+            const scale = std.mem.bytesToValue(f32, raw_data[input_idx .. input_idx + 4][0..4]);
             input_idx += 4;
 
             // Read 32 signed 8-bit values

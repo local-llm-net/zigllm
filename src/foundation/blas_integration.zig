@@ -20,11 +20,11 @@ const threading = @import("threading.zig");
 
 // BLAS Library Types
 pub const BlasLibrary = enum {
-    generic,     // Pure Zig fallback implementation
-    openblas,    // OpenBLAS library
-    mkl,         // Intel Math Kernel Library
-    accelerate,  // Apple Accelerate Framework
-    atlas,       // ATLAS (Automatically Tuned Linear Algebra Software)
+    generic, // Pure Zig fallback implementation
+    openblas, // OpenBLAS library
+    mkl, // Intel Math Kernel Library
+    accelerate, // Apple Accelerate Framework
+    atlas, // ATLAS (Automatically Tuned Linear Algebra Software)
 
     pub fn toString(self: BlasLibrary) []const u8 {
         return switch (self) {
@@ -38,11 +38,11 @@ pub const BlasLibrary = enum {
 
     pub fn getExpectedPerformance(self: BlasLibrary) f32 {
         return switch (self) {
-            .generic => 1.0,      // Baseline
-            .openblas => 4.0,     // 4x faster than generic
-            .mkl => 6.0,          // 6x faster (Intel optimized)
-            .accelerate => 5.5,   // 5.5x faster (Apple optimized)
-            .atlas => 3.5,        // 3.5x faster
+            .generic => 1.0, // Baseline
+            .openblas => 4.0, // 4x faster than generic
+            .mkl => 6.0, // 6x faster (Intel optimized)
+            .accelerate => 5.5, // 5.5x faster (Apple optimized)
+            .atlas => 3.5, // 3.5x faster
         };
     }
 };
@@ -69,9 +69,9 @@ pub const BlasConfig = struct {
 
 // BLAS Operation Types
 pub const BlasOperation = enum {
-    no_transpose,    // No transpose: A
-    transpose,       // Transpose: A^T
-    conjugate,       // Conjugate transpose: A^H
+    no_transpose, // No transpose: A
+    transpose, // Transpose: A^T
+    conjugate, // Conjugate transpose: A^H
 
     pub fn toChar(self: BlasOperation) u8 {
         return switch (self) {
@@ -84,8 +84,8 @@ pub const BlasOperation = enum {
 
 // Matrix Layout
 pub const MatrixLayout = enum {
-    row_major,     // C-style row major
-    column_major,  // FORTRAN-style column major
+    row_major, // C-style row major
+    column_major, // FORTRAN-style column major
 
     pub fn leadingDimension(self: MatrixLayout, rows: u32, cols: u32) u32 {
         return switch (self) {
@@ -193,8 +193,8 @@ pub const GenericBlas = struct {
                 var sum_vec: Vec = @splat(0.0);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
-                    const y_vec: Vec = y[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
+                    const y_vec: Vec = y[i .. i + simd_width][0..simd_width].*;
                     sum_vec += x_vec * y_vec;
                     i += simd_width;
                 }
@@ -229,11 +229,11 @@ pub const GenericBlas = struct {
                 const alpha_vec: Vec = @splat(alpha);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
-                    const y_vec: Vec = y[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
+                    const y_vec: Vec = y[i .. i + simd_width][0..simd_width].*;
                     const result_vec = alpha_vec * x_vec + y_vec;
 
-                    @memcpy(y[i..i + simd_width], &@as([simd_width]f32, result_vec));
+                    @memcpy(y[i .. i + simd_width], &@as([simd_width]f32, result_vec));
                     i += simd_width;
                 }
             }
@@ -259,9 +259,9 @@ pub const GenericBlas = struct {
                 const alpha_vec: Vec = @splat(alpha);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
                     const result_vec = alpha_vec * x_vec;
-                    @memcpy(x[i..i + simd_width], &@as([simd_width]f32, result_vec));
+                    @memcpy(x[i .. i + simd_width], &@as([simd_width]f32, result_vec));
                     i += simd_width;
                 }
             }
@@ -287,7 +287,7 @@ pub const GenericBlas = struct {
                 var sum_vec: Vec = @splat(0.0);
 
                 while (i < simd_end) {
-                    const x_vec: Vec = x[i..i + simd_width][0..simd_width].*;
+                    const x_vec: Vec = x[i .. i + simd_width][0..simd_width].*;
                     sum_vec += x_vec * x_vec;
                     i += simd_width;
                 }
@@ -529,16 +529,15 @@ pub const BlasManager = struct {
         var timer = try std.time.Timer.start();
         const start_time = timer.read();
 
-        self.blas.gemm(
-            .row_major,           // Layout
-            .no_transpose,        // A transpose
-            .no_transpose,        // B transpose
-            m, n, k,             // Dimensions
-            1.0,                 // Alpha
-            a.data, k,           // A matrix and leading dimension
-            b.data, n,           // B matrix and leading dimension
-            0.0,                 // Beta (overwrite C)
-            c.data, n            // C matrix and leading dimension
+        self.blas.gemm(.row_major, // Layout
+            .no_transpose, // A transpose
+            .no_transpose, // B transpose
+            m, n, k, // Dimensions
+            1.0, // Alpha
+            a.data, k, // A matrix and leading dimension
+            b.data, n, // B matrix and leading dimension
+            0.0, // Beta (overwrite C)
+            c.data, n // C matrix and leading dimension
         );
 
         const end_time = timer.read();
@@ -560,15 +559,14 @@ pub const BlasManager = struct {
         var timer = try std.time.Timer.start();
         const start_time = timer.read();
 
-        self.blas.gemv(
-            .row_major,           // Layout
-            .no_transpose,        // Transpose
-            m, n,                // Dimensions
-            1.0,                 // Alpha
-            a.data, n,           // A matrix and leading dimension
-            x.data,              // X vector
-            0.0,                 // Beta
-            y.data               // Y vector
+        self.blas.gemv(.row_major, // Layout
+            .no_transpose, // Transpose
+            m, n, // Dimensions
+            1.0, // Alpha
+            a.data, n, // A matrix and leading dimension
+            x.data, // X vector
+            0.0, // Beta
+            y.data // Y vector
         );
 
         const end_time = timer.read();
@@ -693,7 +691,7 @@ fn detectAvailableLibrary() BlasLibrary {
     const target_os = @import("builtin").target.os.tag;
 
     return switch (target_os) {
-        .macos, .ios => .accelerate,  // Prefer Accelerate on Apple platforms
+        .macos, .ios => .accelerate, // Prefer Accelerate on Apple platforms
         .linux, .windows => blk: {
             // Try to detect OpenBLAS or MKL
             if (detectOpenBlas()) {
@@ -813,8 +811,8 @@ pub const BlasUtils = struct {
 
         const tolerance = 1e-5;
         return (@abs(c00 - 4.0) < tolerance and
-                @abs(c01 - 4.0) < tolerance and
-                @abs(c10 - 10.0) < tolerance and
-                @abs(c11 - 8.0) < tolerance);
+            @abs(c01 - 4.0) < tolerance and
+            @abs(c10 - 10.0) < tolerance and
+            @abs(c11 - 8.0) < tolerance);
     }
 };

@@ -37,12 +37,7 @@ test "Chat completion request parsing" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.ChatCompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
+    const parsed = std.json.parseFromSlice(http_server.ChatCompletionRequest, allocator, json_request, .{}) catch |err| {
         std.log.err("Failed to parse chat completion request: {}", .{err});
         return;
     };
@@ -73,12 +68,7 @@ test "Completion request parsing" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.CompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
+    const parsed = std.json.parseFromSlice(http_server.CompletionRequest, allocator, json_request, .{}) catch |err| {
         std.log.err("Failed to parse completion request: {}", .{err});
         return;
     };
@@ -222,12 +212,7 @@ test "Advanced sampling parameters parsing" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.CompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
+    const parsed = std.json.parseFromSlice(http_server.CompletionRequest, allocator, json_request, .{}) catch |err| {
         std.log.err("Failed to parse advanced sampling request: {}", .{err});
         return;
     };
@@ -258,12 +243,7 @@ test "Grammar constraint support" {
         \\}
     ;
 
-    const parsed = std.json.parseFromSlice(
-        http_server.CompletionRequest,
-        allocator,
-        json_request,
-        .{}
-    ) catch |err| {
+    const parsed = std.json.parseFromSlice(http_server.CompletionRequest, allocator, json_request, .{}) catch |err| {
         std.log.err("Failed to parse grammar request: {}", .{err});
         return;
     };

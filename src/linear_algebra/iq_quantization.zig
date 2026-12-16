@@ -6,18 +6,18 @@ const Tensor = foundation.Tensor;
 /// Importance Quantization (IQ) - Advanced quantization focusing on important weights
 /// IQ quantization preserves the most important weights with higher precision
 pub const IQType = enum {
-    IQ1_S,   // 1-bit importance quantization (Small)
-    IQ1_M,   // 1-bit importance quantization (Medium)
+    IQ1_S, // 1-bit importance quantization (Small)
+    IQ1_M, // 1-bit importance quantization (Medium)
     IQ2_XXS, // 2-bit importance quantization (Extra Extra Small)
-    IQ2_XS,  // 2-bit importance quantization (Extra Small)
-    IQ2_S,   // 2-bit importance quantization (Small)
-    IQ2_M,   // 2-bit importance quantization (Medium)
+    IQ2_XS, // 2-bit importance quantization (Extra Small)
+    IQ2_S, // 2-bit importance quantization (Small)
+    IQ2_M, // 2-bit importance quantization (Medium)
     IQ3_XXS, // 3-bit importance quantization (Extra Extra Small)
-    IQ3_XS,  // 3-bit importance quantization (Extra Small)
-    IQ3_S,   // 3-bit importance quantization (Small)
-    IQ3_M,   // 3-bit importance quantization (Medium)
-    IQ4_XS,  // 4-bit importance quantization (Extra Small)
-    IQ4_NL,  // 4-bit importance quantization (Non-Linear)
+    IQ3_XS, // 3-bit importance quantization (Extra Small)
+    IQ3_S, // 3-bit importance quantization (Small)
+    IQ3_M, // 3-bit importance quantization (Medium)
+    IQ4_XS, // 4-bit importance quantization (Extra Small)
+    IQ4_NL, // 4-bit importance quantization (Non-Linear)
 };
 
 /// Block size for importance quantization
@@ -25,48 +25,56 @@ pub const QK_IQ: usize = 256;
 
 /// IQ1 block structure - 1-bit with importance weighting
 pub const BlockIQ1S = struct {
-    d: f16,                          // Scale factor
-    qs: [QK_IQ / 8]u8,              // Quantized values (1 bit each)
-    importance: [QK_IQ / 16]u8,      // Importance weights
-    qh: [QK_IQ / 16]u8,             // High precision subset
+    d: f16, // Scale factor
+    qs: [QK_IQ / 8]u8, // Quantized values (1 bit each)
+    importance: [QK_IQ / 16]u8, // Importance weights
+    qh: [QK_IQ / 16]u8, // High precision subset
 
     const Self = @This();
-    pub fn size() usize { return @sizeOf(Self); }
+    pub fn size() usize {
+        return @sizeOf(Self);
+    }
 };
 
 /// IQ2 block structure - 2-bit with adaptive precision
 pub const BlockIQ2XS = struct {
-    d: f16,                          // Global scale
-    qs: [QK_IQ / 4]u8,              // 2-bit quantized values
-    scales: [QK_IQ / 32]u8,          // Local scale factors
-    importance_map: [QK_IQ / 8]u8,   // Importance bitmap
+    d: f16, // Global scale
+    qs: [QK_IQ / 4]u8, // 2-bit quantized values
+    scales: [QK_IQ / 32]u8, // Local scale factors
+    importance_map: [QK_IQ / 8]u8, // Importance bitmap
 
     const Self = @This();
-    pub fn size() usize { return @sizeOf(Self); }
+    pub fn size() usize {
+        return @sizeOf(Self);
+    }
 };
 
 /// IQ3 block structure - 3-bit with importance clustering
 pub const BlockIQ3S = struct {
-    d: f16,                          // Global scale
-    qs: [3 * QK_IQ / 8]u8,          // 3-bit packed values
-    qh: [QK_IQ / 32]u8,             // High importance indicators
-    signs: [QK_IQ / 8]u8,            // Sign bits
+    d: f16, // Global scale
+    qs: [3 * QK_IQ / 8]u8, // 3-bit packed values
+    qh: [QK_IQ / 32]u8, // High importance indicators
+    signs: [QK_IQ / 8]u8, // Sign bits
     importance_levels: [QK_IQ / 16]u8, // Multi-level importance
 
     const Self = @This();
-    pub fn size() usize { return @sizeOf(Self); }
+    pub fn size() usize {
+        return @sizeOf(Self);
+    }
 };
 
 /// IQ4 block structure - 4-bit with non-linear importance
 pub const BlockIQ4NL = struct {
-    d: f16,                          // Scale factor
-    qs: [QK_IQ / 2]u8,              // 4-bit quantized values
-    importance_curve: [32]f16,       // Non-linear importance curve
-    cluster_centers: [16]f16,        // Cluster centers for important weights
+    d: f16, // Scale factor
+    qs: [QK_IQ / 2]u8, // 4-bit quantized values
+    importance_curve: [32]f16, // Non-linear importance curve
+    cluster_centers: [16]f16, // Cluster centers for important weights
     cluster_assignments: [QK_IQ / 4]u8, // Weight-to-cluster assignments
 
     const Self = @This();
-    pub fn size() usize { return @sizeOf(Self); }
+    pub fn size() usize {
+        return @sizeOf(Self);
+    }
 };
 
 /// Importance Quantization Engine
@@ -159,7 +167,7 @@ pub const IQuantizer = struct {
 
             // Calculate importance scores for this block
             @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx..data_idx + remaining], importance_scores[0..remaining]);
+            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
 
             // Find scale factor based on important weights
             var important_sum: f32 = 0;
@@ -243,7 +251,7 @@ pub const IQuantizer = struct {
 
             // Calculate importance and find scale
             @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx..data_idx + remaining], importance_scores[0..remaining]);
+            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
 
             var max_val: f32 = 0;
             for (0..remaining) |i| {
@@ -333,7 +341,7 @@ pub const IQuantizer = struct {
 
             // Calculate importance scores
             @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx..data_idx + remaining], importance_scores[0..remaining]);
+            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
 
             // Find scale factor
             var max_val: f32 = 0;
@@ -426,7 +434,7 @@ pub const IQuantizer = struct {
 
             // Calculate importance scores
             @memset(importance_scores[0..remaining], 0);
-            self.calculateImportance(tensor.data[data_idx..data_idx + remaining], importance_scores[0..remaining]);
+            self.calculateImportance(tensor.data[data_idx .. data_idx + remaining], importance_scores[0..remaining]);
 
             // Find scale factor with importance weighting
             var max_val: f32 = 0;
@@ -623,30 +631,30 @@ pub const IQuantizer = struct {
     /// Get compression ratio for IQ type
     pub fn getCompressionRatio(iq_type: IQType) f32 {
         switch (iq_type) {
-            .IQ1_S, .IQ1_M => return 32.0 / 1.2,    // ~26.7x compression
-            .IQ2_XXS => return 32.0 / 2.0,          // ~16x compression
-            .IQ2_XS, .IQ2_S => return 32.0 / 2.1,   // ~15.2x compression
-            .IQ2_M => return 32.0 / 2.3,            // ~13.9x compression
-            .IQ3_XXS => return 32.0 / 3.0,          // ~10.7x compression
-            .IQ3_XS, .IQ3_S => return 32.0 / 3.2,   // ~10x compression
-            .IQ3_M => return 32.0 / 3.4,            // ~9.4x compression
-            .IQ4_XS => return 32.0 / 4.1,           // ~7.8x compression
-            .IQ4_NL => return 32.0 / 4.3,           // ~7.4x compression
+            .IQ1_S, .IQ1_M => return 32.0 / 1.2, // ~26.7x compression
+            .IQ2_XXS => return 32.0 / 2.0, // ~16x compression
+            .IQ2_XS, .IQ2_S => return 32.0 / 2.1, // ~15.2x compression
+            .IQ2_M => return 32.0 / 2.3, // ~13.9x compression
+            .IQ3_XXS => return 32.0 / 3.0, // ~10.7x compression
+            .IQ3_XS, .IQ3_S => return 32.0 / 3.2, // ~10x compression
+            .IQ3_M => return 32.0 / 3.4, // ~9.4x compression
+            .IQ4_XS => return 32.0 / 4.1, // ~7.8x compression
+            .IQ4_NL => return 32.0 / 4.3, // ~7.4x compression
         }
     }
 
     /// Get quality retention estimate for IQ type
     pub fn getQualityRetention(iq_type: IQType) f32 {
         switch (iq_type) {
-            .IQ1_S, .IQ1_M => return 0.85,          // 85% quality (impressive for 1-bit)
-            .IQ2_XXS => return 0.90,                // 90% quality
-            .IQ2_XS, .IQ2_S => return 0.92,         // 92% quality
-            .IQ2_M => return 0.94,                  // 94% quality
-            .IQ3_XXS => return 0.94,                // 94% quality
-            .IQ3_XS, .IQ3_S => return 0.96,         // 96% quality
-            .IQ3_M => return 0.97,                  // 97% quality
-            .IQ4_XS => return 0.97,                 // 97% quality
-            .IQ4_NL => return 0.98,                 // 98% quality (best IQ format)
+            .IQ1_S, .IQ1_M => return 0.85, // 85% quality (impressive for 1-bit)
+            .IQ2_XXS => return 0.90, // 90% quality
+            .IQ2_XS, .IQ2_S => return 0.92, // 92% quality
+            .IQ2_M => return 0.94, // 94% quality
+            .IQ3_XXS => return 0.94, // 94% quality
+            .IQ3_XS, .IQ3_S => return 0.96, // 96% quality
+            .IQ3_M => return 0.97, // 97% quality
+            .IQ4_XS => return 0.97, // 97% quality
+            .IQ4_NL => return 0.98, // 98% quality (best IQ format)
         }
     }
 };

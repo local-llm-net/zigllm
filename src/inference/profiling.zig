@@ -564,7 +564,7 @@ test "measurement point operations" {
 
     var point = MeasurementPoint.init("test_operation");
     point.start_time = 1000000; // 1ms in nanoseconds
-    point.end_time = 3000000;   // 3ms in nanoseconds
+    point.end_time = 3000000; // 3ms in nanoseconds
     point.start_memory = 1000;
     point.end_memory = 1500;
 

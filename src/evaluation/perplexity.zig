@@ -179,8 +179,7 @@ pub const PerplexityEvaluator = struct {
         const evaluation_time = @as(u64, @intCast(end_time - start_time));
 
         if (self.config.verbose) {
-            std.log.info("Perplexity: {d:.2f}, Bits/token: {d:.2f}, Time: {d}ms",
-                         .{ perplexity, bits_per_token, evaluation_time });
+            std.log.info("Perplexity: {d:.2f}, Bits/token: {d:.2f}, Time: {d}ms", .{ perplexity, bits_per_token, evaluation_time });
         }
 
         return PerplexityResult{
@@ -248,8 +247,7 @@ pub const PerplexityEvaluator = struct {
         const evaluation_time = @as(u64, @intCast(end_time - start_time));
 
         if (self.config.verbose) {
-            std.log.info("Dataset perplexity: {d:.2f}, Total tokens: {d}, Time: {d}ms",
-                         .{ perplexity, total_tokens, evaluation_time });
+            std.log.info("Dataset perplexity: {d:.2f}, Total tokens: {d}, Time: {d}ms", .{ perplexity, total_tokens, evaluation_time });
         }
 
         return PerplexityResult{
@@ -345,8 +343,7 @@ pub const PerplexityEvaluator = struct {
             const copy_count = window_tokens.len - start_offset;
 
             if (copy_start + copy_count <= token_log_probs.len) {
-                @memcpy(token_log_probs[copy_start..copy_start + copy_count],
-                       window_log_probs[start_offset..]);
+                @memcpy(token_log_probs[copy_start .. copy_start + copy_count], window_log_probs[start_offset..]);
 
                 for (window_log_probs[start_offset..]) |log_prob| {
                     total_log_prob.* += log_prob;
@@ -440,12 +437,11 @@ pub const BenchmarkSuite = struct {
 
         // Common words for synthetic text generation
         const words = [_][]const u8{
-            "the", "quick", "brown", "fox", "jumps", "over", "lazy", "dog",
-            "hello", "world", "this", "is", "a", "test", "of", "the",
-            "language", "model", "evaluation", "system", "with", "various",
-            "words", "and", "phrases", "to", "create", "realistic", "text",
-            "sequences", "for", "perplexity", "measurement", "in", "our",
-            "educational", "implementation", "using", "zig", "programming",
+            "the",         "quick", "brown",      "fox",         "jumps",          "over",      "lazy",  "dog",
+            "hello",       "world", "this",       "is",          "a",              "test",      "of",    "the",
+            "language",    "model", "evaluation", "system",      "with",           "various",   "words", "and",
+            "phrases",     "to",    "create",     "realistic",   "text",           "sequences", "for",   "perplexity",
+            "measurement", "in",    "our",        "educational", "implementation", "using",     "zig",   "programming",
         };
 
         for (sequences) |*sequence| {

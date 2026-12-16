@@ -807,16 +807,16 @@ test "BPE tokenizer encode/decode round-trip" {
     try bpe.vocabulary.addToken("o", -10.0, 8, false);
 
     // Merge results
-    try bpe.vocabulary.addToken("\xe2\x96\x81h", -5.0, 9, false);    // ▁ + h
-    try bpe.vocabulary.addToken("ll", -5.0, 10, false);              // l + l
-    try bpe.vocabulary.addToken("llo", -4.0, 11, false);             // ll + o
-    try bpe.vocabulary.addToken("\xe2\x96\x81he", -3.0, 12, false);  // ▁h + e
+    try bpe.vocabulary.addToken("\xe2\x96\x81h", -5.0, 9, false); // ▁ + h
+    try bpe.vocabulary.addToken("ll", -5.0, 10, false); // l + l
+    try bpe.vocabulary.addToken("llo", -4.0, 11, false); // ll + o
+    try bpe.vocabulary.addToken("\xe2\x96\x81he", -3.0, 12, false); // ▁h + e
     try bpe.vocabulary.addToken("\xe2\x96\x81hello", -1.0, 13, false); // ▁he + llo
 
     // Add merges in priority order (lower rank = merge first)
     try bpe.addMerge("\xe2\x96\x81", "h", 0); // ▁ + h → ▁h
-    try bpe.addMerge("l", "l", 1);             // l + l → ll
-    try bpe.addMerge("ll", "o", 2);            // ll + o → llo
+    try bpe.addMerge("l", "l", 1); // l + l → ll
+    try bpe.addMerge("ll", "o", 2); // ll + o → llo
     try bpe.addMerge("\xe2\x96\x81h", "e", 3); // ▁h + e → ▁he
     try bpe.addMerge("\xe2\x96\x81he", "llo", 4); // ▁he + llo → ▁hello
 

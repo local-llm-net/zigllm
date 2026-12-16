@@ -233,11 +233,10 @@ fn handleInfoCommand(args: [][]const u8, allocator: std.mem.Allocator) !void {
     const day_seconds = datetime.getDaySeconds();
     const year_day = datetime.getYearDay();
 
-    std.log.info("🕒 Modified: {d}-{d:0>2d}-{d:0>2d} {d:0>2d}:{d:0>2d}:{d:0>2d}",
-        .{
-            year_day.year, year_day.month.numeric(), year_day.day_index + 1,
-            day_seconds.getHoursIntoDay(), day_seconds.getMinutesIntoHour(), day_seconds.getSecondsIntoMinute(),
-        });
+    std.log.info("🕒 Modified: {d}-{d:0>2d}-{d:0>2d} {d:0>2d}:{d:0>2d}:{d:0>2d}", .{
+        year_day.year,                 year_day.month.numeric(),         year_day.day_index + 1,
+        day_seconds.getHoursIntoDay(), day_seconds.getMinutesIntoHour(), day_seconds.getSecondsIntoMinute(),
+    });
 
     // Try to analyze the file format
     if (detected_format) |format| {

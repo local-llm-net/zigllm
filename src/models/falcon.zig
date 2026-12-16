@@ -281,9 +281,9 @@ pub const FalconAttention = struct {
 
         // For multi-query attention, we have different sizes for Q vs KV projections
         const qkv_size = if (config.multi_query)
-            config.hidden_size + 2 * kv_head_dim  // Q + single K,V
+            config.hidden_size + 2 * kv_head_dim // Q + single K,V
         else
-            3 * config.hidden_size;  // Standard Q,K,V
+            3 * config.hidden_size; // Standard Q,K,V
 
         const query_key_value = try LinearLayer.init(config.hidden_size, qkv_size, config.use_bias, allocator);
         const dense = try LinearLayer.init(config.hidden_size, config.hidden_size, config.use_bias, allocator);

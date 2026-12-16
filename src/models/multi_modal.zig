@@ -477,14 +477,14 @@ pub const VisionTransformer = struct {
 
             // Copy CLS token
             @memcpy(
-                result.data[batch_offset..batch_offset + self.config.embed_dim],
+                result.data[batch_offset .. batch_offset + self.config.embed_dim],
                 self.cls_token.data[0..self.config.embed_dim],
             );
 
             // Copy original embeddings
             @memcpy(
-                result.data[batch_offset + self.config.embed_dim..batch_offset + new_seq_len * self.config.embed_dim],
-                embeddings.data[orig_batch_offset..orig_batch_offset + seq_len * self.config.embed_dim],
+                result.data[batch_offset + self.config.embed_dim .. batch_offset + new_seq_len * self.config.embed_dim],
+                embeddings.data[orig_batch_offset .. orig_batch_offset + seq_len * self.config.embed_dim],
             );
         }
 
@@ -498,8 +498,8 @@ pub const VisionTransformer = struct {
         for (0..batch_size) |b| {
             const batch_offset = b * output.cols;
             @memcpy(
-                result.data[b * self.config.embed_dim..(b + 1) * self.config.embed_dim],
-                output.data[batch_offset..batch_offset + self.config.embed_dim],
+                result.data[b * self.config.embed_dim .. (b + 1) * self.config.embed_dim],
+                output.data[batch_offset .. batch_offset + self.config.embed_dim],
             );
         }
 

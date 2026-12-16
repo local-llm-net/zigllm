@@ -226,7 +226,7 @@ pub const LLaMAModel = struct {
         final_norm.fill(1.0); // RMSNorm scale parameters
 
         // Initialize output projection
-        var output_projection = try Tensor(f32).init(allocator, &[_]usize{config.d_model, config.vocab_size});
+        var output_projection = try Tensor(f32).init(allocator, &[_]usize{ config.d_model, config.vocab_size });
 
         // Initialize output weights (often tied with input embeddings in practice)
         const output_std = 1.0 / @sqrt(@as(f32, @floatFromInt(config.d_model)));
@@ -336,7 +336,7 @@ pub const LLaMAModel = struct {
 
             // Simple greedy sampling (choose highest logit)
             for (0..self.config.vocab_size) |token_id| {
-                const logit = try logits.get(&[_]usize{last_pos, token_id});
+                const logit = try logits.get(&[_]usize{ last_pos, token_id });
                 if (logit > max_logit) {
                     max_logit = logit;
                     best_token = @intCast(token_id);
@@ -523,7 +523,7 @@ test "LLaMA forward pass shape consistency" {
     defer model.deinit();
 
     // Test forward pass with a sequence of token IDs
-    const token_ids = [_]u32{1, 5, 10, 15, 2}; // Including EOS token
+    const token_ids = [_]u32{ 1, 5, 10, 15, 2 }; // Including EOS token
 
     var logits = try model.forward(&token_ids);
     defer logits.deinit();
@@ -551,7 +551,7 @@ test "LLaMA generation basic functionality" {
     var model = try LLaMAModel.init(allocator, config);
     defer model.deinit();
 
-    const prompt = [_]u32{1, 5}; // Simple prompt
+    const prompt = [_]u32{ 1, 5 }; // Simple prompt
     const max_new_tokens = 3;
 
     const generated = try model.generate(&prompt, max_new_tokens, allocator);
@@ -661,7 +661,7 @@ test "LLaMA memory management" {
     var model = try LLaMAModel.init(allocator, config);
     defer model.deinit();
 
-    const tokens = [_]u32{1, 2};
+    const tokens = [_]u32{ 1, 2 };
 
     // Multiple forward passes should not accumulate memory
     for (0..3) |_| {

@@ -25,10 +25,10 @@ const TensorError = @import("../foundation/tensor.zig").TensorError;
 
 /// Normalization types used in transformer architectures
 pub const NormalizationType = enum {
-    LayerNorm,    // Standard Layer Normalization
-    RMSNorm,      // Root Mean Square Normalization
-    BatchNorm,    // Batch Normalization (less common in transformers)
-    GroupNorm,    // Group Normalization
+    LayerNorm, // Standard Layer Normalization
+    RMSNorm, // Root Mean Square Normalization
+    BatchNorm, // Batch Normalization (less common in transformers)
+    GroupNorm, // Group Normalization
 };
 
 /// Numerical stability epsilon for normalization operations
@@ -324,8 +324,7 @@ pub fn groupNorm(comptime T: type, input: Tensor(T), groups: usize, scale: ?Tens
 /// - **Type Safety**: Compile-time type verification
 /// - **Extensibility**: Easy to add new normalization techniques
 /// - **Performance**: No runtime overhead from dynamic dispatch
-pub fn applyNormalization(comptime T: type, norm_type: NormalizationType, input: Tensor(T),
-                         scale: ?Tensor(T), shift: ?Tensor(T), allocator: Allocator) TensorError!Tensor(T) {
+pub fn applyNormalization(comptime T: type, norm_type: NormalizationType, input: Tensor(T), scale: ?Tensor(T), shift: ?Tensor(T), allocator: Allocator) TensorError!Tensor(T) {
     return switch (norm_type) {
         .LayerNorm => layerNorm(T, input, scale, shift, allocator),
         .RMSNorm => rmsNorm(T, input, scale, allocator),

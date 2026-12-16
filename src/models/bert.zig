@@ -163,10 +163,7 @@ pub const BertEmbeddings = struct {
         for (input_ids, 0..) |token_id, i| {
             const token_offset = token_id * hidden_size;
             const embed_offset = i * hidden_size;
-            @memcpy(
-                embeddings.data[embed_offset..embed_offset + hidden_size],
-                self.word_embeddings.data[token_offset..token_offset + hidden_size]
-            );
+            @memcpy(embeddings.data[embed_offset .. embed_offset + hidden_size], self.word_embeddings.data[token_offset .. token_offset + hidden_size]);
         }
 
         // Add position embeddings
@@ -986,9 +983,7 @@ pub fn calculateBertParameters(config: BertConfig) u64 {
         config.intermediate_size + config.hidden_size; // biases
     const norm_params_per_layer = 4 * config.hidden_size; // 2 layer norms (weight + bias)
 
-    const layer_params = config.num_hidden_layers * (
-        attention_params_per_layer + ffn_params_per_layer + norm_params_per_layer
-    );
+    const layer_params = config.num_hidden_layers * (attention_params_per_layer + ffn_params_per_layer + norm_params_per_layer);
 
     // Pooler parameters (if present)
     const pooler_params = if (config.pooling_type != .none)
@@ -997,5 +992,5 @@ pub fn calculateBertParameters(config: BertConfig) u64 {
         0;
 
     return token_embed_params + pos_embed_params + type_embed_params + embed_norm_params +
-           layer_params + pooler_params;
+        layer_params + pooler_params;
 }

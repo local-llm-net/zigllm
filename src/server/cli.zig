@@ -163,11 +163,7 @@ fn printBanner() void {
 }
 
 fn printEndpoints(config: http_server.ServerConfig) void {
-    const base_url = std.fmt.allocPrint(
-        std.heap.page_allocator,
-        "http://{s}:{d}",
-        .{ config.host, config.port }
-    ) catch "http://localhost:8080";
+    const base_url = std.fmt.allocPrint(std.heap.page_allocator, "http://{s}:{d}", .{ config.host, config.port }) catch "http://localhost:8080";
 
     std.log.info("");
     std.log.info("🌐 Available Endpoints:");

@@ -29,10 +29,10 @@ pub const ThreadPoolConfig = struct {
 
 // NUMA Memory Policy
 pub const NumaPolicy = enum {
-    local,      // Prefer local NUMA node
+    local, // Prefer local NUMA node
     interleave, // Interleave across all NUMA nodes
-    balanced,   // Automatic balancing
-    disabled,   // No NUMA awareness
+    balanced, // Automatic balancing
+    disabled, // No NUMA awareness
 
     pub fn fromString(str: []const u8) NumaPolicy {
         if (std.mem.eql(u8, str, "local")) return .local;
@@ -61,8 +61,8 @@ pub const CpuTopology = struct {
             .num_threads = cpu_count, // Assuming no hyperthreading for simplicity
             .num_numa_nodes = @max(1, cpu_count / 8), // Rough estimate
             .cache_line_size = 64,
-            .l1_cache_size = 32 * 1024,   // 32KB
-            .l2_cache_size = 256 * 1024,  // 256KB
+            .l1_cache_size = 32 * 1024, // 32KB
+            .l2_cache_size = 256 * 1024, // 256KB
             .l3_cache_size = 8 * 1024 * 1024, // 8MB
         };
     }

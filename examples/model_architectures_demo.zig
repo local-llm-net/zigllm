@@ -164,8 +164,7 @@ fn demonstrateAttentionVariants() !void {
     std.debug.print("   - Maximum expressiveness but highest parameter count\n");
     const gpt2_config = gpt2.GPT2Config.GPT2_LARGE;
     const gpt2_attn_params = @as(u64, gpt2_config.n_head) * gpt2_config.n_embd * gpt2_config.n_embd;
-    std.debug.print("   - Example: GPT-2 Large with {} heads uses ~{}M attention parameters per layer\n\n",
-        .{ gpt2_config.n_head, gpt2_attn_params / 1_000_000 });
+    std.debug.print("   - Example: GPT-2 Large with {} heads uses ~{}M attention parameters per layer\n\n", .{ gpt2_config.n_head, gpt2_attn_params / 1_000_000 });
 
     // 2. Multi-Query Attention (MQA)
     std.debug.print("🔍 Multi-Query Attention (Falcon)\n");
@@ -173,8 +172,7 @@ fn demonstrateAttentionVariants() !void {
     std.debug.print("   - Dramatically reduces KV cache size during inference\n");
     std.debug.print("   - Faster autoregressive generation\n");
     const falcon_config = falcon.FalconConfig.FALCON_7B;
-    std.debug.print("   - Example: Falcon 7B uses {} query heads but only {} KV head\n\n",
-        .{ falcon_config.n_head, falcon_config.n_kv_heads });
+    std.debug.print("   - Example: Falcon 7B uses {} query heads but only {} KV head\n\n", .{ falcon_config.n_head, falcon_config.n_kv_heads });
 
     // 3. Grouped Query Attention (GQA)
     std.debug.print("👥 Grouped Query Attention (Mistral, Qwen)\n");
@@ -183,16 +181,14 @@ fn demonstrateAttentionVariants() !void {
     std.debug.print("   - Better expressiveness than MQA, more efficient than MHA\n");
     const mistral_config = mistral.MistralConfig.MISTRAL_7B_V0_1;
     const group_size = mistral_config.n_head / mistral_config.n_kv_heads;
-    std.debug.print("   - Example: Mistral 7B groups {} query heads into {} KV groups ({}:1 ratio)\n\n",
-        .{ mistral_config.n_head, mistral_config.n_kv_heads, group_size });
+    std.debug.print("   - Example: Mistral 7B groups {} query heads into {} KV groups ({}:1 ratio)\n\n", .{ mistral_config.n_head, mistral_config.n_kv_heads, group_size });
 
     // 4. Sliding Window Attention
     std.debug.print("🪟 Sliding Window Attention (Mistral)\n");
     std.debug.print("   - Attention limited to a sliding window of recent tokens\n");
     std.debug.print("   - Reduces computational complexity for long sequences\n");
     std.debug.print("   - Information propagates through layers via overlapping windows\n");
-    std.debug.print("   - Example: Mistral uses a sliding window of {} tokens\n\n",
-        .{mistral_config.sliding_window});
+    std.debug.print("   - Example: Mistral uses a sliding window of {} tokens\n\n", .{mistral_config.sliding_window});
 }
 
 fn demonstrateParameterScaling() !void {
@@ -311,11 +307,7 @@ fn demonstrateArchitecturalTradeoffs() !void {
 fn demonstrateModelEvolution() !void {
     std.debug.print("Evolution of transformer architectures over time:\n\n");
 
-    const timeline = [_]struct {
-        year: []const u8,
-        model: []const u8,
-        innovation: []const u8
-    }{
+    const timeline = [_]struct { year: []const u8, model: []const u8, innovation: []const u8 }{
         .{ .year = "2017", .model = "Transformer (Original)", .innovation = "Self-attention mechanism" },
         .{ .year = "2018", .model = "GPT-1", .innovation = "Decoder-only architecture" },
         .{ .year = "2019", .model = "GPT-2", .innovation = "Scale and layer normalization improvements" },

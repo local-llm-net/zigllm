@@ -37,14 +37,14 @@ fn example1_basic_tensors(allocator: std.mem.Allocator) !void {
     vector.print();
 
     // Matrix (2D tensor)
-    var matrix = try Tensor(f32).init(allocator, &[_]usize{3, 2});
+    var matrix = try Tensor(f32).init(allocator, &[_]usize{ 3, 2 });
     defer matrix.deinit();
 
     // Fill matrix with sequential values
     var value: f32 = 1;
     for (0..3) |i| {
         for (0..2) |j| {
-            matrix.set(&[_]usize{i, j}, value);
+            matrix.set(&[_]usize{ i, j }, value);
             value += 1;
         }
     }
@@ -53,7 +53,7 @@ fn example1_basic_tensors(allocator: std.mem.Allocator) !void {
     matrix.print();
 
     // 3D tensor (like a batch of matrices)
-    var tensor3d = try Tensor(f32).init(allocator, &[_]usize{2, 2, 2});
+    var tensor3d = try Tensor(f32).init(allocator, &[_]usize{ 2, 2, 2 });
     defer tensor3d.deinit();
     try tensor3d.fill(0.5);
 
@@ -85,37 +85,37 @@ fn example2_matrix_operations(allocator: std.mem.Allocator) !void {
     print("Where W is the weight matrix, x is input, b is bias\n\n");
 
     // Input: batch of 2 samples, each with 3 features
-    var input = try Tensor(f32).init(allocator, &[_]usize{2, 3});
+    var input = try Tensor(f32).init(allocator, &[_]usize{ 2, 3 });
     defer input.deinit();
 
     // Sample 1: [1.0, 0.5, -0.2]
-    input.set(&[_]usize{0, 0}, 1.0);
-    input.set(&[_]usize{0, 1}, 0.5);
-    input.set(&[_]usize{0, 2}, -0.2);
+    input.set(&[_]usize{ 0, 0 }, 1.0);
+    input.set(&[_]usize{ 0, 1 }, 0.5);
+    input.set(&[_]usize{ 0, 2 }, -0.2);
 
     // Sample 2: [0.8, -1.0, 0.3]
-    input.set(&[_]usize{1, 0}, 0.8);
-    input.set(&[_]usize{1, 1}, -1.0);
-    input.set(&[_]usize{1, 2}, 0.3);
+    input.set(&[_]usize{ 1, 0 }, 0.8);
+    input.set(&[_]usize{ 1, 1 }, -1.0);
+    input.set(&[_]usize{ 1, 2 }, 0.3);
 
     print("Input (2 samples × 3 features):");
     input.print();
 
     // Weight matrix: 3 input features → 4 output features
-    var weights = try Tensor(f32).init(allocator, &[_]usize{3, 4});
+    var weights = try Tensor(f32).init(allocator, &[_]usize{ 3, 4 });
     defer weights.deinit();
 
     // Initialize with small random-like values
     const weight_values = [_]f32{
-        0.1,  0.3, -0.2,  0.4,   // First input feature connections
-        0.2, -0.1,  0.5, -0.3,   // Second input feature connections
-       -0.4,  0.2,  0.1,  0.6,   // Third input feature connections
+        0.1, 0.3, -0.2, 0.4, // First input feature connections
+        0.2, -0.1, 0.5, -0.3, // Second input feature connections
+        -0.4, 0.2, 0.1, 0.6, // Third input feature connections
     };
 
     for (weight_values, 0..) |val, i| {
         const row = i / 4;
         const col = i % 4;
-        weights.set(&[_]usize{row, col}, val);
+        weights.set(&[_]usize{ row, col }, val);
     }
 
     print("\nWeight matrix (3 features → 4 features):");
@@ -151,26 +151,26 @@ fn example3_attention_concepts(allocator: std.mem.Allocator) !void {
     print("We'll see how each word 'pays attention' to others\n\n");
 
     // Simplified: 3 words, each represented by a 4-dimensional vector
-    var tokens = try Tensor(f32).init(allocator, &[_]usize{3, 4});
+    var tokens = try Tensor(f32).init(allocator, &[_]usize{ 3, 4 });
     defer tokens.deinit();
 
     // "The" - determiner (focusing on definiteness)
-    tokens.set(&[_]usize{0, 0}, 1.0); // determiner signal
-    tokens.set(&[_]usize{0, 1}, 0.0); // noun signal
-    tokens.set(&[_]usize{0, 2}, 0.0); // verb signal
-    tokens.set(&[_]usize{0, 3}, 0.2); // position signal
+    tokens.set(&[_]usize{ 0, 0 }, 1.0); // determiner signal
+    tokens.set(&[_]usize{ 0, 1 }, 0.0); // noun signal
+    tokens.set(&[_]usize{ 0, 2 }, 0.0); // verb signal
+    tokens.set(&[_]usize{ 0, 3 }, 0.2); // position signal
 
     // "cat" - noun (the main subject)
-    tokens.set(&[_]usize{1, 0}, 0.1); // determiner signal
-    tokens.set(&[_]usize{1, 1}, 1.0); // noun signal
-    tokens.set(&[_]usize{1, 2}, 0.0); // verb signal
-    tokens.set(&[_]usize{1, 3}, 0.5); // position signal
+    tokens.set(&[_]usize{ 1, 0 }, 0.1); // determiner signal
+    tokens.set(&[_]usize{ 1, 1 }, 1.0); // noun signal
+    tokens.set(&[_]usize{ 1, 2 }, 0.0); // verb signal
+    tokens.set(&[_]usize{ 1, 3 }, 0.5); // position signal
 
     // "sat" - verb (the action)
-    tokens.set(&[_]usize{2, 0}, 0.0); // determiner signal
-    tokens.set(&[_]usize{2, 1}, 0.3); // noun signal (verbs often relate to nouns)
-    tokens.set(&[_]usize{2, 2}, 1.0); // verb signal
-    tokens.set(&[_]usize{2, 3}, 0.8); // position signal
+    tokens.set(&[_]usize{ 2, 0 }, 0.0); // determiner signal
+    tokens.set(&[_]usize{ 2, 1 }, 0.3); // noun signal (verbs often relate to nouns)
+    tokens.set(&[_]usize{ 2, 2 }, 1.0); // verb signal
+    tokens.set(&[_]usize{ 2, 3 }, 0.8); // position signal
 
     print("Token representations (simplified):");
     tokens.print();
@@ -205,27 +205,27 @@ fn example4_feedforward_concepts(allocator: std.mem.Allocator) !void {
     print("feed-forward networks process each position independently.\n\n");
 
     // Simulate hidden state after attention (3 positions, 4 dimensions each)
-    var hidden = try Tensor(f32).init(allocator, &[_]usize{3, 4});
+    var hidden = try Tensor(f32).init(allocator, &[_]usize{ 3, 4 });
     defer hidden.deinit();
 
     // Fill with example post-attention values
     const hidden_values = [_]f32{
-        0.8, -0.3,  0.5,  0.1,  // Position 0 after attention
-        0.2,  0.7, -0.4,  0.9,  // Position 1 after attention
-       -0.1,  0.4,  0.6, -0.2,  // Position 2 after attention
+        0.8, -0.3, 0.5, 0.1, // Position 0 after attention
+        0.2, 0.7, -0.4, 0.9, // Position 1 after attention
+        -0.1, 0.4, 0.6, -0.2, // Position 2 after attention
     };
 
     for (hidden_values, 0..) |val, i| {
         const row = i / 4;
         const col = i % 4;
-        hidden.set(&[_]usize{row, col}, val);
+        hidden.set(&[_]usize{ row, col }, val);
     }
 
     print("Hidden states after attention:");
     hidden.print();
 
     // Simulate first feed-forward transformation: hidden_dim → ff_dim
-    var ff_weights1 = try Tensor(f32).init(allocator, &[_]usize{4, 6});
+    var ff_weights1 = try Tensor(f32).init(allocator, &[_]usize{ 4, 6 });
     defer ff_weights1.deinit();
     try ff_weights1.fill(0.1); // Simplified weights
 

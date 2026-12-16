@@ -69,12 +69,9 @@ test "Production parity - Advanced quantization integration" {
     try testing.expect(quality_retentions[1] > quality_retentions[0]); // Q5_K > Q4_K
 
     std.debug.print("K-quantization results:\n", .{});
-    std.debug.print("  Q4_K: {d:.1f}x compression, {d:.1f}% quality\n",
-                   .{ compression_ratios[0], quality_retentions[0] * 100 });
-    std.debug.print("  Q5_K: {d:.1f}x compression, {d:.1f}% quality\n",
-                   .{ compression_ratios[1], quality_retentions[1] * 100 });
-    std.debug.print("  Q6_K: {d:.1f}x compression, {d:.1f}% quality\n",
-                   .{ compression_ratios[2], quality_retentions[2] * 100 });
+    std.debug.print("  Q4_K: {d:.1f}x compression, {d:.1f}% quality\n", .{ compression_ratios[0], quality_retentions[0] * 100 });
+    std.debug.print("  Q5_K: {d:.1f}x compression, {d:.1f}% quality\n", .{ compression_ratios[1], quality_retentions[1] * 100 });
+    std.debug.print("  Q6_K: {d:.1f}x compression, {d:.1f}% quality\n", .{ compression_ratios[2], quality_retentions[2] * 100 });
 }
 
 test "Production parity - Importance quantization superiority" {
@@ -158,7 +155,7 @@ test "Production parity - Multiple model architectures" {
     const gpt2_params = gpt2_model.parameterCount();
     const mistral_params = mistral_model.parameterCount();
 
-    try testing.expect(gpt2_params > 100_000_000);    // ~124M parameters
+    try testing.expect(gpt2_params > 100_000_000); // ~124M parameters
     try testing.expect(gpt2_params < 150_000_000);
 
     try testing.expect(mistral_params > 7_000_000_000); // ~7.3B parameters
@@ -178,8 +175,7 @@ test "Production parity - Multiple model architectures" {
     try testing.expect(gpt2_output.shape[0] == test_tokens.len);
     try testing.expect(gpt2_output.shape[1] == gpt2_config.vocab_size);
 
-    std.debug.print("GPT-2 forward pass successful: output shape [{d}, {d}]\n",
-                   .{ gpt2_output.shape[0], gpt2_output.shape[1] });
+    std.debug.print("GPT-2 forward pass successful: output shape [{d}, {d}]\n", .{ gpt2_output.shape[0], gpt2_output.shape[1] });
 }
 
 test "Production parity - Advanced sampling strategies" {
@@ -332,21 +328,19 @@ test "Production parity - Memory mapping capabilities" {
     try testing.expectEqual(@as(f32, 24.0), slice[1023]);
 
     // Test tensor creation from mapping
-    const tensor = try mapping.createTensor(f32, 0, &[_]usize{32, 32});
+    const tensor = try mapping.createTensor(f32, 0, &[_]usize{ 32, 32 });
     try testing.expect(tensor.data.len == 1024);
     try testing.expect(tensor.shape[0] == 32);
     try testing.expect(tensor.shape[1] == 32);
 
-    std.debug.print("Memory mapping test successful: {d} MB mapped\n",
-                   .{mapping.len / (1024 * 1024)});
+    std.debug.print("Memory mapping test successful: {d} MB mapped\n", .{mapping.len / (1024 * 1024)});
 
     // Test memory statistics
     const stats = mapping.getStats();
     try testing.expect(stats.total_size == 1024 * 1024);
     try testing.expect(stats.num_pages > 0);
 
-    std.debug.print("Memory stats: {d} pages, page size {d} KB\n",
-                   .{ stats.num_pages, stats.page_size / 1024 });
+    std.debug.print("Memory stats: {d} pages, page size {d} KB\n", .{ stats.num_pages, stats.page_size / 1024 });
 
     // Test model file mapper
     var file_mapper = memory_mapping.ModelFileMapper.init(allocator);
@@ -367,7 +361,7 @@ test "Production parity - Comprehensive feature integration" {
 
     // Test quantization methods count
     const k_quant_methods = 3; // Q4_K, Q5_K, Q6_K
-    const iq_methods = 12;     // All IQ variants
+    const iq_methods = 12; // All IQ variants
     const total_quant_methods = k_quant_methods + iq_methods + 3; // + original Q4_0, Q8_0, INT8
 
     std.debug.print("Quantization methods implemented: {d}\n", .{total_quant_methods});

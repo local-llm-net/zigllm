@@ -256,7 +256,7 @@ fn demonstrateImageProcessing(allocator: Allocator) !void {
 
     print("📥 1. INPUT IMAGE\n");
     print("   • Original size: {}x{}x{}\n", .{ original_size[0], original_size[1], channels });
-    print("   • Total pixels: {}\n", .{ original_size[0] * original_size[1] });
+    print("   • Total pixels: {}\n", .{original_size[0] * original_size[1]});
 
     // Create synthetic image data
     const original_image = try allocator.alloc(f32, channels * original_size[0] * original_size[1]);
