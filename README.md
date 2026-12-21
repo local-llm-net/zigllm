@@ -2,15 +2,18 @@
 
 **Learn how LLMs work by building one in Zig -- from tensors to text generation.**
 
+**New here? [Take the course](course/README.md): build an LLM in Zig in 6 lessons, with exercises your build checks.**
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Zig](https://img.shields.io/badge/Zig-0.14-f7a41d?logo=zig&logoColor=white)](https://ziglang.org/download/)
-[![Tests](https://img.shields.io/badge/tests-340%2B-blue)](#testing)
-[![Models](https://img.shields.io/badge/architectures-15-blueviolet)](#model-architectures)
+[![CI](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml/badge.svg)](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml)
+[![Zig](https://img.shields.io/badge/Zig-0.15.2-f7a41d?logo=zig&logoColor=white)](https://ziglang.org/download/#release-0.15.2)
+[![Tests](https://img.shields.io/badge/tests-368-blue)](#testing)
+[![Models](https://img.shields.io/badge/architectures-15%20(11%20build)-blueviolet)](#model-architectures)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/local-llm-net/zigllm/pulls)
 
-**[Website](https://zigllm.local-llm.net)** · **[Docs](https://docs.local-llm.net/zigllm/)** · **[GitHub](https://github.com/local-llm-net/zigllm)**
+**[Docs](https://github.com/local-llm-net/zigllm/tree/main/documentation/docs)** · **[GitHub](https://github.com/local-llm-net/zigllm)** · [local-llm.net](https://www.local-llm.net) (project site and hosted docs coming soon)
 
-[![The zigllm website homepage: "Learn how LLMs work by building one in Zig", with a numerically-stable softmax code listing](docs/images/website-homepage.png)](https://zigllm.local-llm.net)
+[![The zigllm website homepage: "Learn how LLMs work by building one in Zig", with a numerically-stable softmax code listing](docs/images/website-homepage.png)](https://github.com/local-llm-net/zigllm/tree/main/documentation/docs)
 
 zigllm is an educational implementation of transformer architectures in Zig. It implements 15 model architectures (LLaMA, Mistral, GPT-2, Falcon, Mamba, BERT, Mixture of Experts, and more) across 6 progressive layers, each building on the last. Every component is documented to teach *why* it works, not just *how*.
 
@@ -20,7 +23,7 @@ It is also a demonstration that Zig is a viable language for ML/AI workloads -- 
 
 - **Learn transformers by building one.** Progressive architecture takes you from raw tensor ops to full text generation. No magic -- every layer is explicit.
 - **Zig for ML/AI.** Comptime, SIMD intrinsics, and deterministic memory management make Zig uniquely suited for high-performance inference. This project proves it.
-- **Read real code, not slides.** 340+ tests serve as executable documentation. Each test demonstrates a concept and validates the math.
+- **Read real code, not slides.** 368 tests serve as executable documentation. Each test demonstrates a concept and validates the math.
 
 ## Quick Start
 
@@ -37,10 +40,10 @@ zig run -O ReleaseFast examples/benchmark_demo.zig  # Naive vs SIMD matmul bench
 
 ### Prerequisites
 
-- [Zig 0.14.x](https://ziglang.org/download/) (`build.zig` uses the Zig 0.14 build API; it does not configure on Zig 0.15 or 0.16)
+- [Zig 0.15.2](https://ziglang.org/download/#release-0.15.2). This exact version is pinned in `build.zig.zon` and CI. Zig 0.16 and later changed the standard library (`std.Io`), so they won't build this code yet.
 - A modern CPU (AVX/AVX2 recommended but not required)
 
-> **Build status:** the codebase is partway through a migration to the Zig 0.15 standard library, so the full `zig build test` step does not currently compile (checked with Zig 0.14.1, 0.15.2 and 0.16.0). `zig build test-foundation` and the standalone examples listed under [Examples](#examples) work on Zig 0.14.1. Help finishing the migration is welcome.
+> **Build status:** `zig build`, `zig build test` and `zig build examples` pass on Zig 0.15.2. [CI](https://github.com/local-llm-net/zigllm/actions/workflows/ci.yml) checks them on Linux x86_64 and macOS arm64. `src/models/{bert,gemma,mamba,starcoder}.zig` were written against modules that don't exist yet. They are not part of the build, so 11 of the 15 architectures below compile.
 
 ## Architecture
 
@@ -92,19 +95,19 @@ Supporting infrastructure (GGUF format, BLAS integration, CPU threading/NUMA) is
 
 ## Testing
 
-The repository contains 340+ test cases: about 100 inline in `src/` and about 250 more in [`tests/`](tests/).
+`zig build test` runs 368 tests: 117 inline in `src/` and 251 in [`tests/`](tests/). It also type-checks every non-generic declaration in the library.
 
 ```bash
-zig build test                    # Library tests reachable from src/main.zig
-zig build test-foundation         # Foundation layer only (6 tests, passes on Zig 0.14.1)
-zig build test-linear-algebra     # Linear algebra layer only
+zig build test                    # Everything: src/ and tests/
+zig build test-lib                # Inline tests in src/ only
+zig build test-files              # Files in tests/ only
+zig build test-foundation         # One layer at a time: test-foundation, test-linear-algebra,
+                                  # test-neural-primitives, test-transformers, test-models, test-inference
 ```
-
-See the build status note under [Prerequisites](#prerequisites): `zig build test` and `zig build test-linear-algebra` do not compile yet, and the files in `tests/` are not wired into `build.zig`.
 
 ## Examples
 
-Standalone examples run directly with `zig run` (verified with Zig 0.14.1):
+`zig build examples` builds every example into `zig-out/bin/examples/`. These standalone ones also run directly with `zig run`:
 
 | Example | Description |
 |---|---|
@@ -117,7 +120,7 @@ Standalone examples run directly with `zig run` (verified with Zig 0.14.1):
 zig run examples/simple_demo.zig
 ```
 
-These examples import the library from `../src/` and are not yet runnable with a plain `zig run`:
+These examples import the library as `@import("zigllm")`. Build them with `zig build examples`, then run them from `zig-out/bin/examples/`:
 
 | Example | Description |
 |---|---|
@@ -146,6 +149,20 @@ Please keep code readable -- educational clarity takes priority over micro-optim
 - [Georgi Gerganov / llama.cpp](https://github.com/ggml-org/llama.cpp) -- production reference
 - [Zig](https://ziglang.org/) -- the language
 
+## Which local-llm.net project should I use?
+
+| If you want to... | Use |
+|---|---|
+| Run local models today: a production server and in-process bindings, backed by llama.cpp | [mullama](https://github.com/local-llm-net/mullama) |
+| Run many model architectures in pure Rust | [unillm](https://github.com/local-llm-net/unillm) |
+| Understand GPU serving, with every inference step an inspectable micro-op | [rullur](https://github.com/local-llm-net/rullur) |
+| Measure honestly: evaluation methodology and AOT-compiled deployment bundles | [smid](https://github.com/local-llm-net/smid) |
+| Run GGUF models from .NET | [llmdot](https://github.com/local-llm-net/llmdot) |
+| Run models on-device in a Flutter / mobile app | [llamafu](https://github.com/local-llm-net/llamafu) |
+| Use a desktop app to chat with local models and your documents | [clowd](https://github.com/local-llm-net/clowd) |
+| Explore an experiment: LLM inference in a bare-metal unikernel | [cllm](https://github.com/local-llm-net/cllm) |
+| Learn how LLMs work by building one | [zigllm](https://github.com/local-llm-net/zigllm) |
+
 ---
 
 ## Part of the local-llm.net stack
@@ -155,15 +172,15 @@ Please keep code readable -- educational clarity takes priority over micro-optim
 | Project | Language | What it does |
 |---|---|---|
 | [mullama](https://github.com/local-llm-net/mullama) | Python · Node · Go · PHP · Rust · C | Local LLM runtime & server, drop-in Ollama alternative |
-| [unillm](https://github.com/local-llm-net/unillm) | Rust | Modular inference runtime, 47 architectures |
+| [unillm](https://github.com/local-llm-net/unillm) | Rust | Modular pure-Rust inference runtime, 47 architectures implemented (LLaMA validated with real weights) |
 | [llamafu](https://github.com/local-llm-net/llamafu) | Dart / Flutter | On-device inference for mobile apps |
 | [llmdot](https://github.com/local-llm-net/llmdot) | C# / .NET | Local GGUF inference for the .NET ecosystem |
-| [cllm](https://github.com/local-llm-net/cllm) | C | Bare-metal unikernel — boots straight into inference |
+| [cllm](https://github.com/local-llm-net/cllm) | C | Bare-metal unikernel — boots and serves HTTP; linking inference in is in progress |
 | zigllm **(this project)** | Zig | Learn LLMs by building one, from tensors to text |
 | [clowd](https://github.com/local-llm-net/clowd) | Rust / Tauri | CPU-first desktop AI assistant with document RAG and MCP tools |
 | [rullur](https://github.com/local-llm-net/rullur) | Rust | Transparent inference engine, every step an inspectable micro-op |
 | [smid](https://github.com/local-llm-net/smid) | Rust | Compile a known LLM deployment into an immutable .smid bundle |
 
-🌐 [www.local-llm.net](https://www.local-llm.net) · 📚 [docs.local-llm.net](https://docs.local-llm.net) · 🐙 [github.com/local-llm-net](https://github.com/local-llm-net)
+🌐 [www.local-llm.net](https://www.local-llm.net) · 📚 docs.local-llm.net (coming soon) · 🐙 [github.com/local-llm-net](https://github.com/local-llm-net)
 
 ---

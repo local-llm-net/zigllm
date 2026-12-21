@@ -275,7 +275,7 @@ const RequestQueue = struct {
 
     pub fn init(allocator: Allocator) RequestQueue {
         return RequestQueue{
-            .requests = ArrayList(BatchRequest).init(allocator),
+            .requests = .empty,
             .mutex = Mutex{},
             .condition = Condition{},
             .allocator = allocator,
@@ -290,7 +290,7 @@ const RequestQueue = struct {
         for (self.requests.items) |*request| {
             request.deinit(self.allocator);
         }
-        self.requests.deinit();
+        self.requests.deinit(self.allocator);
     }
 
     pub fn push(self: *RequestQueue, request: BatchRequest) !void {
@@ -301,7 +301,7 @@ const RequestQueue = struct {
             return error.QueueClosed;
         }
 
-        try self.requests.append(request);
+        try self.requests.append(self.allocator, request);
         self.condition.signal();
     }
 
@@ -383,12 +383,7 @@ pub const BatchProcessor = struct {
     user_data: ?*anyopaque,
 
     /// Initialize batch processor
-    pub fn init(
-        model: *LLaMAModel,
-        tokenizer: *SimpleTokenizer,
-        config: BatchConfig,
-        allocator: Allocator
-    ) !BatchProcessor {
+    pub fn init(model: *LLaMAModel, tokenizer: *SimpleTokenizer, config: BatchConfig, allocator: Allocator) !BatchProcessor {
         try config.validate();
 
         const workers = try allocator.alloc(Thread, config.num_workers);
@@ -416,11 +411,7 @@ pub const BatchProcessor = struct {
     }
 
     /// Set result callback function
-    pub fn setResultCallback(
-        self: *BatchProcessor,
-        callback: *const fn (result: BatchResult, user_data: ?*anyopaque) void,
-        user_data: ?*anyopaque
-    ) void {
+    pub fn setResultCallback(self: *BatchProcessor, callback: *const fn (result: BatchResult, user_data: ?*anyopaque) void, user_data: ?*anyopaque) void {
         self.result_callback = callback;
         self.user_data = user_data;
     }
@@ -435,11 +426,6 @@ pub const BatchProcessor = struct {
 
         // Start worker threads
         for (self.workers, 0..) |*worker, i| {
-            const WorkerContext = struct {
-                processor: *BatchProcessor,
-                worker_id: usize,
-            };
-
             const context = try self.allocator.create(WorkerContext);
             context.* = WorkerContext{
                 .processor = self,
@@ -488,9 +474,14 @@ pub const BatchProcessor = struct {
         return self.stats;
     }
 
+    /// Per-worker state handed to each worker thread (owned by the thread).
+    const WorkerContext = struct {
+        processor: *BatchProcessor,
+        worker_id: usize,
+    };
+
     /// Worker thread function
-    fn workerFunction(context: *anyopaque) void {
-        const ctx = @as(*@TypeOf(@as(*BatchProcessor, @ptrCast(@alignCast(context)))), @ptrCast(@alignCast(context)));
+    fn workerFunction(ctx: *WorkerContext) void {
         const processor = ctx.processor;
         const worker_id = ctx.worker_id;
         defer processor.allocator.destroy(ctx);
@@ -507,9 +498,8 @@ pub const BatchProcessor = struct {
             defer processor.allocator.free(batch);
 
             // Process batch
-            processor.processBatch(batch) catch |err| {
+            processor.processBatch(batch) catch {
                 // Handle batch processing error
-                _ = err;
                 processor.stats.error_count += 1;
 
                 // Mark all requests in batch as errored
@@ -548,13 +538,16 @@ pub const BatchProcessor = struct {
 
             // Create result
             if (self.result_callback) |callback| {
+                // Count before toOwnedSlice() empties the list. The callback
+                // takes ownership of `tokens` and `text`.
+                const num_tokens: u32 = @intCast(request.generated_tokens.items.len);
                 const result = BatchResult{
                     .request_id = request.id,
-                    .tokens = try request.generated_tokens.toOwnedSlice(),
-                    .text = try request.generated_text.toOwnedSlice(),
+                    .tokens = try request.generated_tokens.toOwnedSlice(self.allocator),
+                    .text = try request.generated_text.toOwnedSlice(self.allocator),
                     .log_probs = &[_]f32{}, // Simplified
                     .total_log_prob = request.cumulative_log_prob,
-                    .num_tokens = @as(u32, @intCast(request.generated_tokens.items.len)),
+                    .num_tokens = num_tokens,
                     .stop_reason = request.stop_reason orelse .Error,
                     .latency_ms = request.getLatency() orelse 0,
                     .queue_time_ms = request.getQueueTime() orelse 0,
@@ -586,11 +579,11 @@ pub const BatchProcessor = struct {
             const fake_text = "token"; // Fake decoded text
             const fake_log_prob: f32 = -2.5;
 
-            try request.addToken(fake_token, fake_text, fake_log_prob);
+            try request.addToken(self.allocator, fake_token, fake_text, fake_log_prob);
             tokens_generated += 1;
 
             // Simulate some processing time
-            std.time.sleep(10_000_000); // 10ms per token
+            std.Thread.sleep(10_000_000); // 10ms per token
         }
 
         request.markCompleted(.MaxTokens);

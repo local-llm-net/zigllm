@@ -6,7 +6,7 @@
 // 2. Teach about computational complexity and scaling behavior
 
 const std = @import("std");
-const zigllama = @import("zigllama");
+const zigllama = @import("zigllm");
 const Tensor = zigllama.foundation.tensor.Tensor;
 
 const BenchResult = struct {
@@ -19,10 +19,10 @@ const BenchResult = struct {
 
 fn printBenchHeader() void {
     const print = std.debug.print;
-    print("ZigLlama Performance Benchmarks\n");
-    print("==============================\n\n");
-    print("Educational performance analysis of tensor operations\n");
-    print("Understanding computational characteristics of transformers\n\n");
+    print("ZigLlama Performance Benchmarks\n", .{});
+    print("==============================\n\n", .{});
+    print("Educational performance analysis of tensor operations\n", .{});
+    print("Understanding computational characteristics of transformers\n\n", .{});
 }
 
 fn printBenchResult(result: BenchResult) void {
@@ -38,10 +38,10 @@ fn printBenchResult(result: BenchResult) void {
 
 fn benchmarkMatrixMultiplication(allocator: std.mem.Allocator) !void {
     const print = std.debug.print;
-    print("Matrix Multiplication Benchmarks\n");
-    print("---------------------------------\n");
-    print("Operation            | Size      | Time       | GFLOPS | Memory \n");
-    print("---------------------|-----------|------------|--------|--------\n");
+    print("Matrix Multiplication Benchmarks\n", .{});
+    print("---------------------------------\n", .{});
+    print("Operation            | Size      | Time       | GFLOPS | Memory \n", .{});
+    print("---------------------|-----------|------------|--------|--------\n", .{});
 
     // Test different matrix sizes to understand scaling behavior
     const sizes = [_]usize{ 32, 64, 128, 256, 512 };
@@ -94,19 +94,19 @@ fn benchmarkMatrixMultiplication(allocator: std.mem.Allocator) !void {
         printBenchResult(result);
     }
 
-    print("\n💡 Educational Notes:\n");
-    print("   - Matrix multiplication is O(n³) in operations\n");
-    print("   - Memory usage is O(n²) for storing matrices\n");
-    print("   - GFLOPS should scale roughly as n³/time\n");
-    print("   - Memory bandwidth often limits performance for large matrices\n\n");
+    print("\n💡 Educational Notes:\n", .{});
+    print("   - Matrix multiplication is O(n³) in operations\n", .{});
+    print("   - Memory usage is O(n²) for storing matrices\n", .{});
+    print("   - GFLOPS should scale roughly as n³/time\n", .{});
+    print("   - Memory bandwidth often limits performance for large matrices\n\n", .{});
 }
 
 fn benchmarkElementWiseOperations(allocator: std.mem.Allocator) !void {
     const print = std.debug.print;
-    print("Element-wise Operation Benchmarks\n");
-    print("----------------------------------\n");
-    print("Operation            | Size      | Time       | GFLOPS | Memory \n");
-    print("---------------------|-----------|------------|--------|--------\n");
+    print("Element-wise Operation Benchmarks\n", .{});
+    print("----------------------------------\n", .{});
+    print("Operation            | Size      | Time       | GFLOPS | Memory \n", .{});
+    print("---------------------|-----------|------------|--------|--------\n", .{});
 
     const sizes = [_]usize{ 1024, 4096, 16384, 65536, 262144 };
 
@@ -153,19 +153,19 @@ fn benchmarkElementWiseOperations(allocator: std.mem.Allocator) !void {
         printBenchResult(result);
     }
 
-    print("\n💡 Educational Notes:\n");
-    print("   - Element-wise operations are O(n) in both time and memory\n");
-    print("   - These operations are memory bandwidth limited\n");
-    print("   - Perfect parallelization candidates (SIMD, GPU)\n");
-    print("   - Used extensively in transformers for residual connections\n\n");
+    print("\n💡 Educational Notes:\n", .{});
+    print("   - Element-wise operations are O(n) in both time and memory\n", .{});
+    print("   - These operations are memory bandwidth limited\n", .{});
+    print("   - Perfect parallelization candidates (SIMD, GPU)\n", .{});
+    print("   - Used extensively in transformers for residual connections\n\n", .{});
 }
 
 fn benchmarkTransformerOperations(allocator: std.mem.Allocator) !void {
     const print = std.debug.print;
-    print("Transformer-Specific Benchmarks\n");
-    print("--------------------------------\n");
-    print("Operation            | Size      | Time       | GFLOPS | Memory \n");
-    print("---------------------|-----------|------------|--------|--------\n");
+    print("Transformer-Specific Benchmarks\n", .{});
+    print("--------------------------------\n", .{});
+    print("Operation            | Size      | Time       | GFLOPS | Memory \n", .{});
+    print("---------------------|-----------|------------|--------|--------\n", .{});
 
     // Simulate typical transformer dimensions
     const configs = [_]struct { seq_len: usize, d_model: usize, name: []const u8 }{
@@ -207,11 +207,11 @@ fn benchmarkTransformerOperations(allocator: std.mem.Allocator) !void {
         printBenchResult(result);
     }
 
-    print("\n💡 Educational Notes:\n");
-    print("   - Q/K/V projections are the same operation repeated 3 times\n");
-    print("   - Sequence length affects memory but not operation count per token\n");
-    print("   - d_model dimension has quadratic impact on compute requirements\n");
-    print("   - These projections can be batched for efficiency\n\n");
+    print("\n💡 Educational Notes:\n", .{});
+    print("   - Q/K/V projections are the same operation repeated 3 times\n", .{});
+    print("   - Sequence length affects memory but not operation count per token\n", .{});
+    print("   - d_model dimension has quadratic impact on compute requirements\n", .{});
+    print("   - These projections can be batched for efficiency\n\n", .{});
 }
 
 pub fn main() !void {
@@ -226,17 +226,17 @@ pub fn main() !void {
     try benchmarkTransformerOperations(allocator);
 
     const print = std.debug.print;
-    print("🎓 Key Takeaways:\n");
-    print("==================\n");
-    print("• Matrix multiplication dominates transformer compute requirements\n");
-    print("• Memory bandwidth limits performance for element-wise operations\n");
-    print("• Scaling behavior helps predict performance with larger models\n");
-    print("• Understanding these patterns guides optimization efforts\n\n");
+    print("🎓 Key Takeaways:\n", .{});
+    print("==================\n", .{});
+    print("• Matrix multiplication dominates transformer compute requirements\n", .{});
+    print("• Memory bandwidth limits performance for element-wise operations\n", .{});
+    print("• Scaling behavior helps predict performance with larger models\n", .{});
+    print("• Understanding these patterns guides optimization efforts\n\n", .{});
 
-    print("🔍 Next Steps:\n");
-    print("===============\n");
-    print("• Implement SIMD optimizations for better throughput\n");
-    print("• Add quantization to reduce memory bandwidth requirements\n");
-    print("• Profile real transformer workloads for optimization opportunities\n");
-    print("• Compare with llama.cpp benchmarks for validation\n\n");
+    print("🔍 Next Steps:\n", .{});
+    print("===============\n", .{});
+    print("• Implement SIMD optimizations for better throughput\n", .{});
+    print("• Add quantization to reduce memory bandwidth requirements\n", .{});
+    print("• Profile real transformer workloads for optimization opportunities\n", .{});
+    print("• Compare with llama.cpp benchmarks for validation\n\n", .{});
 }

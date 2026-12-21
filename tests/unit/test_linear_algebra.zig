@@ -14,24 +14,23 @@
 const std = @import("std");
 const testing = std.testing;
 const Allocator = std.mem.Allocator;
-const Tensor = @import("../../src/foundation/tensor.zig").Tensor;
-const matrix_ops = @import("../../src/linear_algebra/matrix_ops.zig");
-const quantization = @import("../../src/linear_algebra/quantization.zig");
+const Tensor = @import("zigllm").foundation.tensor.Tensor;
+const matrix_ops = @import("zigllm").linear_algebra.matrix_ops;
+const quantization = @import("zigllm").linear_algebra.quantization;
 
-// Test allocator for memory leak detection
-var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-const test_allocator = gpa.allocator();
+// std.testing.allocator fails the test on any leak. (These tests used to share
+// one global GeneralPurposeAllocator and deinit it at the end of every test,
+// which left the next test allocating from a destroyed allocator.)
+const test_allocator = std.testing.allocator;
 
-/// Test SIMD matrix multiplication correctness against reference implementation
+// Test SIMD matrix multiplication correctness against reference implementation
 test "SIMD matrix multiplication correctness" {
-    defer _ = gpa.deinit();
-
     // Test dimensions chosen to exercise both SIMD and scalar fallback paths
     const test_cases = [_]struct { m: usize, n: usize, k: usize }{
-        .{ .m = 4, .n = 4, .k = 4 },     // Small, fits in SIMD registers
-        .{ .m = 8, .n = 8, .k = 8 },     // Medium, multiple SIMD operations
-        .{ .m = 17, .n = 13, .k = 19 },  // Odd dimensions, tests scalar fallback
-        .{ .m = 64, .n = 64, .k = 64 },  // Large, tests cache blocking
+        .{ .m = 4, .n = 4, .k = 4 }, // Small, fits in SIMD registers
+        .{ .m = 8, .n = 8, .k = 8 }, // Medium, multiple SIMD operations
+        .{ .m = 17, .n = 13, .k = 19 }, // Odd dimensions, tests scalar fallback
+        .{ .m = 64, .n = 64, .k = 64 }, // Large, tests cache blocking
     };
 
     for (test_cases) |case| {
@@ -80,15 +79,15 @@ test "SIMD matrix multiplication correctness" {
     }
 }
 
-/// Test memory alignment for SIMD operations
+// Test memory alignment for SIMD operations
 test "SIMD memory alignment verification" {
-    defer _ = gpa.deinit();
-
     // Create tensor with SIMD-aligned memory
-    var tensor = try matrix_ops.createAlignedTensor(f32, &[_]usize{ 16, 16 }, test_allocator);
+    var tensor = try matrix_ops.createAlignedTensor(f32, test_allocator, &[_]usize{ 16, 16 });
     defer tensor.deinit();
 
-    // Verify data pointer is properly aligned for AVX operations (32-byte alignment)
+    // Verify data pointer is properly aligned for AVX operations (32-byte alignment).
+    // createAlignedTensor cannot over-align (see its doc comment); this holds
+    // because the 1 KiB buffer comes from a 1 KiB size-class slot.
     const alignment = @alignOf(@Vector(8, f32)); // AVX requires 32-byte alignment
     const ptr_value = @intFromPtr(tensor.data.ptr);
     try testing.expect(ptr_value % alignment == 0);
@@ -111,10 +110,8 @@ test "SIMD memory alignment verification" {
     }
 }
 
-/// Test cache-blocking algorithm performance characteristics
+// Test cache-blocking algorithm performance characteristics
 test "cache blocking algorithm correctness" {
-    defer _ = gpa.deinit();
-
     // Create large matrices to test cache blocking
     const size = 128; // Large enough to exceed L1 cache
     var a = try Tensor(f32).init(test_allocator, &[_]usize{ size, size });
@@ -130,33 +127,36 @@ test "cache blocking algorithm correctness" {
         }
     }
 
-    // Test cache-blocked multiplication
-    var result = try matrix_ops.matmulCacheBlocked(f32, a, b, test_allocator, 64);
+    // matmulSIMD switches to its cache-blocked kernel when every dimension
+    // is at least 64, so a 128x128 product exercises the blocked path.
+    var result = try matrix_ops.matmulSIMD(f32, a, b, test_allocator);
     defer result.deinit();
 
-    // Verify diagonal elements (should be approximately 2.0 * 0.5 = 1.0)
+    // Expected values, worked out by hand:
+    //   diagonal:     2.0 * 0.5  + (size - 1) * 0.1 * 0.05
+    //   off-diagonal: 2.0 * 0.05 + 0.1 * 0.5 + (size - 2) * 0.1 * 0.05
+    // (The off-diagonal 0.1 * 0.05 terms add up; the diagonal is not just 1.0.)
+    const n: f32 = @floatFromInt(size);
+    const expected_diag: f32 = 2.0 * 0.5 + (n - 1.0) * 0.1 * 0.05;
+    const expected_off: f32 = 2.0 * 0.05 + 0.1 * 0.5 + (n - 2.0) * 0.1 * 0.05;
     const tolerance = 1e-3;
     for (0..size) |i| {
-        const diag_val = try result.get(&[_]usize{ i, i });
-        try testing.expect(@abs(diag_val - 1.0) < tolerance);
+        for (0..size) |j| {
+            const val = try result.get(&[_]usize{ i, j });
+            const expected = if (i == j) expected_diag else expected_off;
+            try testing.expect(@abs(val - expected) < tolerance);
+        }
     }
 }
 
-/// Test Q4_0 quantization accuracy and compression
+// Test Q4_0 quantization accuracy and compression
 test "Q4_0 quantization correctness" {
-    defer _ = gpa.deinit();
-
     // Create test tensor with known value distribution
     var tensor = try Tensor(f32).init(test_allocator, &[_]usize{ 4, 8 });
     defer tensor.deinit();
 
     // Fill with values that test quantization ranges
-    const test_values = [_]f32{
-        -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5,
-        2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5,
-        -3.0, -2.5, -0.25, 0.25, 0.75, 1.25, 1.75, 2.25,
-        -4.0, -3.5, -1.75, -1.25, -0.75, 0.125, 3.25, 4.75
-    };
+    const test_values = [_]f32{ -2.0, -1.5, -1.0, -0.5, 0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0, 5.5, -3.0, -2.5, -0.25, 0.25, 0.75, 1.25, 1.75, 2.25, -4.0, -3.5, -1.75, -1.25, -0.75, 0.125, 3.25, 4.75 };
 
     for (0..4) |i| {
         for (0..8) |j| {
@@ -169,7 +169,7 @@ test "Q4_0 quantization correctness" {
     defer quantized.deinit();
 
     // Dequantize back to f32
-    var dequantized = try quantization.dequantizeTensor(quantized, test_allocator);
+    var dequantized = try quantization.dequantizeTensor(.Q4_0, quantized, test_allocator);
     defer dequantized.deinit();
 
     // Verify compression ratio (Q4_0 uses 4 bits per weight + scale factors)
@@ -187,12 +187,12 @@ test "Q4_0 quantization correctness" {
         for (0..8) |j| {
             const original = try tensor.get(&[_]usize{ i, j });
             const recovered = try dequantized.get(&[_]usize{ i, j });
-            const error = @abs(original - recovered);
+            const abs_err = @abs(original - recovered);
 
-            total_error += error;
-            max_observed_error = @max(max_observed_error, error);
+            total_error += abs_err;
+            max_observed_error = @max(max_observed_error, abs_err);
 
-            try testing.expect(error <= max_error);
+            try testing.expect(abs_err <= max_error);
         }
     }
 
@@ -201,10 +201,8 @@ test "Q4_0 quantization correctness" {
     try testing.expect(avg_error < 0.2); // Average error should be much lower than max
 }
 
-/// Test Q8_0 quantization for higher precision requirements
+// Test Q8_0 quantization for higher precision requirements
 test "Q8_0 quantization precision" {
-    defer _ = gpa.deinit();
-
     // Create tensor with smooth gradient values
     var tensor = try Tensor(f32).init(test_allocator, &[_]usize{ 8, 8 });
     defer tensor.deinit();
@@ -221,7 +219,7 @@ test "Q8_0 quantization precision" {
     var quantized = try quantization.quantizeTensor(.Q8_0, tensor, test_allocator);
     defer quantized.deinit();
 
-    var dequantized = try quantization.dequantizeTensor(quantized, test_allocator);
+    var dequantized = try quantization.dequantizeTensor(.Q8_0, quantized, test_allocator);
     defer dequantized.deinit();
 
     // Q8_0 should have much better precision than Q4_0
@@ -230,26 +228,19 @@ test "Q8_0 quantization precision" {
         for (0..8) |j| {
             const original = try tensor.get(&[_]usize{ i, j });
             const recovered = try dequantized.get(&[_]usize{ i, j });
-            const error = @abs(original - recovered);
-            try testing.expect(error <= max_error);
+            const abs_err = @abs(original - recovered);
+            try testing.expect(abs_err <= max_error);
         }
     }
 }
 
-/// Test INT8 quantization for maximum compatibility
+// Test INT8 quantization for maximum compatibility
 test "INT8 quantization compatibility" {
-    defer _ = gpa.deinit();
-
     // Test tensor with extreme values to test range handling
     var tensor = try Tensor(f32).init(test_allocator, &[_]usize{ 4, 4 });
     defer tensor.deinit();
 
-    const extreme_values = [_]f32{
-        -10.0, -5.0, -1.0, -0.1,
-        0.0, 0.1, 1.0, 5.0,
-        10.0, 15.0, -15.0, -20.0,
-        25.0, -25.0, 100.0, -100.0
-    };
+    const extreme_values = [_]f32{ -10.0, -5.0, -1.0, -0.1, 0.0, 0.1, 1.0, 5.0, 10.0, 15.0, -15.0, -20.0, 25.0, -25.0, 100.0, -100.0 };
 
     for (0..4) |i| {
         for (0..4) |j| {
@@ -261,8 +252,8 @@ test "INT8 quantization compatibility" {
     var quantized = try quantization.quantizeTensor(.INT8, tensor, test_allocator);
     defer quantized.deinit();
 
-    var dequantized = try quantization.dequantizeTensor(quantized, test_allocator);
-    defer dequantized.dequantized.deinit();
+    var dequantized = try quantization.dequantizeTensor(.INT8, quantized, test_allocator);
+    defer dequantized.deinit();
 
     // Verify all values are within INT8 representable range after scaling
     for (0..4) |i| {
@@ -276,16 +267,14 @@ test "INT8 quantization compatibility" {
     }
 }
 
-/// Performance benchmark for SIMD vs scalar operations
+// Performance benchmark for SIMD vs scalar operations
 test "SIMD performance characteristics" {
-    defer _ = gpa.deinit();
-
     const sizes = [_]usize{ 32, 64, 128 };
 
     for (sizes) |size| {
-        var a = try matrix_ops.createAlignedTensor(f32, &[_]usize{ size, size }, test_allocator);
+        var a = try matrix_ops.createAlignedTensor(f32, test_allocator, &[_]usize{ size, size });
         defer a.deinit();
-        var b = try matrix_ops.createAlignedTensor(f32, &[_]usize{ size, size }, test_allocator);
+        var b = try matrix_ops.createAlignedTensor(f32, test_allocator, &[_]usize{ size, size });
         defer b.deinit();
 
         // Fill with random-like values
@@ -314,10 +303,7 @@ test "SIMD performance characteristics" {
 
         // SIMD should be faster (though not guaranteed in all cases due to overhead)
         // This is more of a performance characteristic observation than a strict test
-        std.debug.print("Size {}: SIMD={}ns, Ref={}ns, Ratio={:.2f}\n", .{
-            size, simd_time, ref_time,
-            @as(f64, @floatFromInt(ref_time)) / @as(f64, @floatFromInt(simd_time))
-        });
+        std.debug.print("Size {d}: SIMD={d}ns, Ref={d}ns, Ratio={d:.2}\n", .{ size, simd_time, ref_time, @as(f64, @floatFromInt(ref_time)) / @as(f64, @floatFromInt(simd_time)) });
 
         // Verify results are equivalent
         const tolerance = 1e-5;
@@ -331,37 +317,37 @@ test "SIMD performance characteristics" {
     }
 }
 
-/// Test comprehensive quantization round-trip accuracy
+// Test comprehensive quantization round-trip accuracy
 test "quantization round-trip fidelity" {
-    defer _ = gpa.deinit();
-
     // Test with tensor representing typical neural network weights
     var weights = try Tensor(f32).init(test_allocator, &[_]usize{ 16, 16 });
     defer weights.deinit();
 
     // Fill with normally distributed values (typical for neural network weights)
-    var rng = std.rand.DefaultPrng.init(42);
+    var rng = std.Random.DefaultPrng.init(42);
     const random = rng.random();
 
     for (0..16) |i| {
         for (0..16) |j| {
             // Approximate normal distribution using Box-Muller transform
-            const u1 = random.float(f32);
-            const u2 = random.float(f32);
-            const normal = @sqrt(-2.0 * @log(u1)) * @cos(2.0 * std.math.pi * u2);
+            // 1 - float() is in (0, 1], so the log never sees 0.
+            const r1 = 1.0 - random.float(f32);
+            const r2 = random.float(f32);
+            const normal = @sqrt(-2.0 * @log(r1)) * @cos(2.0 * std.math.pi * r2);
             try weights.set(&[_]usize{ i, j }, normal * 0.5); // Scale for typical weight range
         }
     }
 
-    const quant_types = [_]quantization.QuantType{ .Q4_0, .Q8_0, .INT8 };
+    const quant_types = comptime [_]quantization.QuantType{ .Q4_0, .Q8_0, .INT8 };
     const expected_errors = [_]f32{ 0.3, 0.05, 0.1 }; // Expected max errors for each type
 
-    for (quant_types, expected_errors) |quant_type, max_error| {
+    // quantizeTensor takes the format as a comptime parameter, so unroll the loop.
+    inline for (quant_types, expected_errors) |quant_type, max_error| {
         // Test quantization round-trip
         var quantized = try quantization.quantizeTensor(quant_type, weights, test_allocator);
         defer quantized.deinit();
 
-        var recovered = try quantization.dequantizeTensor(quantized, test_allocator);
+        var recovered = try quantization.dequantizeTensor(quant_type, quantized, test_allocator);
         defer recovered.deinit();
 
         // Compute statistics
@@ -372,10 +358,10 @@ test "quantization round-trip fidelity" {
             for (0..16) |j| {
                 const original = try weights.get(&[_]usize{ i, j });
                 const reconstructed = try recovered.get(&[_]usize{ i, j });
-                const error = @abs(original - reconstructed);
-                const squared_error = error * error;
+                const abs_err = @abs(original - reconstructed);
+                const squared_error = abs_err * abs_err;
 
-                max_abs_error = @max(max_abs_error, error);
+                max_abs_error = @max(max_abs_error, abs_err);
                 total_squared_error += squared_error;
             }
         }
@@ -387,8 +373,6 @@ test "quantization round-trip fidelity" {
         try testing.expect(max_abs_error <= max_error);
         try testing.expect(rmse <= max_error * 0.5); // RMSE should be much lower than max error
 
-        std.debug.print("Quantization {}: Max Error={:.4f}, RMSE={:.4f}\n", .{
-            quant_type, max_abs_error, rmse
-        });
+        std.debug.print("Quantization {s}: Max Error={d:.4}, RMSE={d:.4}\n", .{ @tagName(quant_type), max_abs_error, rmse });
     }
 }

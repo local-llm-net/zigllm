@@ -29,11 +29,11 @@ const activations = @import("../neural_primitives/activations.zig");
 
 /// Feed-forward network architectures used in different transformer variants
 pub const FFNType = enum {
-    Standard,   // Original transformer: Linear -> ReLU -> Linear
-    GELU,       // BERT/GPT style: Linear -> GELU -> Linear
-    SwiGLU,     // LLaMA style: SwiGLU gated activation
-    GeGLU,      // Alternative gated: GeGLU activation
-    GLU,        // Classic gated: GLU activation
+    Standard, // Original transformer: Linear -> ReLU -> Linear
+    GELU, // BERT/GPT style: Linear -> GELU -> Linear
+    SwiGLU, // LLaMA style: SwiGLU gated activation
+    GeGLU, // Alternative gated: GeGLU activation
+    GLU, // Classic gated: GLU activation
 };
 
 /// Feed-Forward Network Layer

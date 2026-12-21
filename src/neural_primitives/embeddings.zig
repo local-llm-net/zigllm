@@ -25,18 +25,18 @@ const TensorError = @import("../foundation/tensor.zig").TensorError;
 
 /// Embedding types used in transformer architectures
 pub const EmbeddingType = enum {
-    Token,       // Vocabulary token embeddings
-    Position,    // Positional embeddings
-    Segment,     // Segment/sentence embeddings
-    Rotary,      // Rotary Position Embeddings (RoPE)
+    Token, // Vocabulary token embeddings
+    Position, // Positional embeddings
+    Segment, // Segment/sentence embeddings
+    Rotary, // Rotary Position Embeddings (RoPE)
 };
 
 /// Positional encoding types
 pub const PositionalEncodingType = enum {
-    Sinusoidal,  // Fixed sinusoidal encodings (original Transformer)
-    Learned,     // Learned positional embeddings
-    Rotary,      // Rotary Position Embeddings (RoPE)
-    Alibi,       // Attention with Linear Biases (ALiBi)
+    Sinusoidal, // Fixed sinusoidal encodings (original Transformer)
+    Learned, // Learned positional embeddings
+    Rotary, // Rotary Position Embeddings (RoPE)
+    Alibi, // Attention with Linear Biases (ALiBi)
 };
 
 /// Token Embedding Layer
@@ -373,7 +373,7 @@ test "Token embedding forward pass" {
     defer embeddings.deinit();
 
     // Check output shape
-    try testing.expectEqual(@as(usize, 3), embeddings.shape[0]);  // 3 tokens
+    try testing.expectEqual(@as(usize, 3), embeddings.shape[0]); // 3 tokens
     try testing.expectEqual(@as(usize, 64), embeddings.shape[1]); // 64 dimensions
 
     // Verify embeddings are different for different tokens
@@ -390,7 +390,7 @@ test "Sinusoidal positional encoding properties" {
 
     // Check shape
     try testing.expectEqual(@as(usize, 10), pe.shape[0]); // 10 positions
-    try testing.expectEqual(@as(usize, 8), pe.shape[1]);  // 8 dimensions
+    try testing.expectEqual(@as(usize, 8), pe.shape[1]); // 8 dimensions
 
     // Check that different positions have different encodings
     const pos0_0 = try pe.get(&[_]usize{ 0, 0 });
@@ -446,7 +446,7 @@ test "Segment embedding functionality" {
     defer embeddings.deinit();
 
     // Check shape
-    try testing.expectEqual(@as(usize, 4), embeddings.shape[0]);  // 4 positions
+    try testing.expectEqual(@as(usize, 4), embeddings.shape[0]); // 4 positions
     try testing.expectEqual(@as(usize, 16), embeddings.shape[1]); // 16 dimensions
 
     // Same segment IDs should produce identical embeddings

@@ -5,18 +5,18 @@ const Tensor = foundation.Tensor;
 
 /// Grammar constraint types supported
 pub const GrammarType = enum {
-    JSON,           // JSON schema constraints
-    RegexPattern,   // Regular expression constraints
-    ContextFree,    // Context-free grammar constraints
-    XMLSchema,      // XML schema constraints
-    EBNF,          // Extended Backus-Naur Form
+    JSON, // JSON schema constraints
+    RegexPattern, // Regular expression constraints
+    ContextFree, // Context-free grammar constraints
+    XMLSchema, // XML schema constraints
+    EBNF, // Extended Backus-Naur Form
 };
 
 /// JSON schema constraint specification
 pub const JSONConstraint = struct {
-    schema: []const u8,        // JSON schema specification
-    require_valid: bool,       // Require valid JSON structure
-    allow_partial: bool,       // Allow partial JSON during generation
+    schema: []const u8, // JSON schema specification
+    require_valid: bool, // Require valid JSON structure
+    allow_partial: bool, // Allow partial JSON during generation
 
     /// Common JSON schema patterns
     pub const OBJECT = "{\"type\":\"object\"}";
@@ -27,19 +27,19 @@ pub const JSONConstraint = struct {
 
     /// Create constraint for structured data
     pub fn createStructured(allocator: Allocator, fields: []const []const u8) !JSONConstraint {
-        var schema = std.ArrayList(u8).init(allocator);
-        defer schema.deinit();
+        var schema: std.ArrayList(u8) = .empty;
+        defer schema.deinit(allocator);
 
-        try schema.appendSlice("{\"type\":\"object\",\"properties\":{");
+        try schema.appendSlice(allocator, "{\"type\":\"object\",\"properties\":{");
 
         for (fields, 0..) |field, i| {
-            if (i > 0) try schema.appendSlice(",");
-            try schema.appendSlice("\"");
-            try schema.appendSlice(field);
-            try schema.appendSlice("\":{\"type\":\"string\"}");
+            if (i > 0) try schema.appendSlice(allocator, ",");
+            try schema.appendSlice(allocator, "\"");
+            try schema.appendSlice(allocator, field);
+            try schema.appendSlice(allocator, "\":{\"type\":\"string\"}");
         }
 
-        try schema.appendSlice("}}");
+        try schema.appendSlice(allocator, "}}");
 
         const schema_owned = try allocator.dupe(u8, schema.items);
 
@@ -53,9 +53,9 @@ pub const JSONConstraint = struct {
 
 /// Regular expression constraint
 pub const RegexConstraint = struct {
-    pattern: []const u8,       // Regex pattern
-    flags: RegexFlags,         // Regex flags
-    max_length: ?usize,        // Maximum match length
+    pattern: []const u8, // Regex pattern
+    flags: RegexFlags, // Regex flags
+    max_length: ?usize, // Maximum match length
 
     pub const RegexFlags = struct {
         case_insensitive: bool = false,
@@ -76,32 +76,36 @@ pub const RegexConstraint = struct {
 /// Context-free grammar constraint
 pub const CFGConstraint = struct {
     rules: []const GrammarRule, // Grammar production rules
-    start_symbol: []const u8,   // Starting non-terminal
+    start_symbol: []const u8, // Starting non-terminal
     terminals: []const []const u8, // Terminal symbols
 
     pub const GrammarRule = struct {
-        left: []const u8,       // Left-hand side (non-terminal)
+        left: []const u8, // Left-hand side (non-terminal)
         right: []const []const u8, // Right-hand side alternatives
     };
 
     /// Create simple grammar for structured text
+    /// The returned constraint owns its rule and terminal arrays; free them
+    /// with `deinit`.
     pub fn createSimple(allocator: Allocator) !CFGConstraint {
-        const rules = try allocator.alloc(GrammarRule, 3);
-
         // S -> "Hello" Name
         // Name -> "Alice" | "Bob" | "Charlie"
         // Simple greeting grammar
+        const rules = try allocator.alloc(GrammarRule, 2);
+        errdefer allocator.free(rules);
 
         const hello_parts = try allocator.alloc([]const u8, 2);
+        errdefer allocator.free(hello_parts);
         hello_parts[0] = "\"Hello\"";
         hello_parts[1] = "Name";
 
         const name_options = try allocator.alloc([]const u8, 3);
+        errdefer allocator.free(name_options);
         name_options[0] = "\"Alice\"";
         name_options[1] = "\"Bob\"";
         name_options[2] = "\"Charlie\"";
 
-        rules[0] = GrammarRule{ .left = "S", .right = &[_][]const u8{hello_parts[0], hello_parts[1]} };
+        rules[0] = GrammarRule{ .left = "S", .right = hello_parts };
         rules[1] = GrammarRule{ .left = "Name", .right = name_options };
 
         const terminals = try allocator.alloc([]const u8, 4);
@@ -116,15 +120,22 @@ pub const CFGConstraint = struct {
             .terminals = terminals,
         };
     }
+
+    /// Free the arrays allocated by `createSimple`.
+    pub fn deinit(self: CFGConstraint, allocator: Allocator) void {
+        for (self.rules) |rule| allocator.free(rule.right);
+        allocator.free(self.rules);
+        allocator.free(self.terminals);
+    }
 };
 
 /// Grammar constraint engine state
 pub const GrammarState = struct {
     constraint_type: GrammarType,
-    current_position: usize,    // Current position in generation
+    current_position: usize, // Current position in generation
     stack: std.ArrayList([]const u8), // Parser stack for CFG
     context: std.StringHashMap(bool), // Context information
-    partial_match: []u8,        // Current partial match buffer
+    partial_match: []u8, // Current partial match buffer
     allocator: Allocator,
 
     const Self = @This();
@@ -133,7 +144,7 @@ pub const GrammarState = struct {
         return Self{
             .constraint_type = constraint_type,
             .current_position = 0,
-            .stack = std.ArrayList([]const u8).init(allocator),
+            .stack = .empty,
             .context = std.StringHashMap(bool).init(allocator),
             .partial_match = &[_]u8{},
             .allocator = allocator,
@@ -141,7 +152,7 @@ pub const GrammarState = struct {
     }
 
     pub fn deinit(self: *Self) void {
-        self.stack.deinit();
+        self.stack.deinit(self.allocator);
         self.context.deinit();
         if (self.partial_match.len > 0) {
             self.allocator.free(self.partial_match);
@@ -183,12 +194,22 @@ pub const GrammarState = struct {
             }
 
             switch (char) {
-                '\\' => if (in_string) escaped = true,
+                '\\' => {
+                    if (in_string) escaped = true;
+                },
                 '"' => in_string = !in_string,
-                '{' => if (!in_string) brace_count += 1,
-                '}' => if (!in_string) brace_count -= 1,
-                '[' => if (!in_string) bracket_count += 1,
-                ']' => if (!in_string) bracket_count -= 1,
+                '{' => {
+                    if (!in_string) brace_count += 1;
+                },
+                '}' => {
+                    if (!in_string) brace_count -= 1;
+                },
+                '[' => {
+                    if (!in_string) bracket_count += 1;
+                },
+                ']' => {
+                    if (!in_string) bracket_count -= 1;
+                },
                 else => {},
             }
 
@@ -213,8 +234,8 @@ pub const GrammarState = struct {
 
     fn isValidXMLState(self: *Self) bool {
         // Simplified XML validation
-        var tag_stack = std.ArrayList([]const u8).init(self.allocator);
-        defer tag_stack.deinit();
+        var tag_stack: std.ArrayList([]const u8) = .empty;
+        defer tag_stack.deinit(self.allocator);
 
         // Basic XML tag matching (simplified)
         var i: usize = 0;
@@ -228,7 +249,7 @@ pub const GrammarState = struct {
                 if (j >= self.partial_match.len) return true; // Incomplete tag is okay
 
                 // Extract tag name (simplified)
-                const tag_content = self.partial_match[i + 1..j];
+                const tag_content = self.partial_match[i + 1 .. j];
                 if (tag_content.len > 0 and tag_content[0] != '/') {
                     // Opening tag (simplified validation)
                     return true;
@@ -250,7 +271,7 @@ pub const GrammarState = struct {
 /// Grammar-constrained sampler
 pub const GrammarConstrainedSampler = struct {
     allocator: Allocator,
-    rng: std.rand.DefaultPrng,
+    rng: std.Random.DefaultPrng,
 
     const Self = @This();
 
@@ -258,14 +279,12 @@ pub const GrammarConstrainedSampler = struct {
         const actual_seed = seed orelse @as(u64, @intCast(std.time.timestamp()));
         return Self{
             .allocator = allocator,
-            .rng = std.rand.DefaultPrng.init(actual_seed),
+            .rng = std.Random.DefaultPrng.init(actual_seed),
         };
     }
 
     /// Sample tokens that satisfy grammar constraints
-    pub fn sampleConstrained(self: *Self, logits: Tensor(f32),
-                           grammar_state: *GrammarState,
-                           tokenizer: anytype) !u32 {
+    pub fn sampleConstrained(self: *Self, logits: Tensor(f32), grammar_state: *GrammarState, tokenizer: anytype) !u32 {
         // Convert logits to probabilities
         const probs = try self.softmax(logits);
         defer probs.deinit(self.allocator);
@@ -284,10 +303,7 @@ pub const GrammarConstrainedSampler = struct {
     }
 
     /// JSON-constrained sampling
-    pub fn sampleJSONConstrained(self: *Self, logits: Tensor(f32),
-                                constraint: JSONConstraint,
-                                grammar_state: *GrammarState,
-                                tokenizer: anytype) !u32 {
+    pub fn sampleJSONConstrained(self: *Self, logits: Tensor(f32), constraint: JSONConstraint, grammar_state: *GrammarState, tokenizer: anytype) !u32 {
         const probs = try self.softmax(logits);
         defer probs.deinit(self.allocator);
 
@@ -298,10 +314,7 @@ pub const GrammarConstrainedSampler = struct {
     }
 
     /// Regex-constrained sampling
-    pub fn sampleRegexConstrained(self: *Self, logits: Tensor(f32),
-                                 constraint: RegexConstraint,
-                                 grammar_state: *GrammarState,
-                                 tokenizer: anytype) !u32 {
+    pub fn sampleRegexConstrained(self: *Self, logits: Tensor(f32), constraint: RegexConstraint, grammar_state: *GrammarState, tokenizer: anytype) !u32 {
         const probs = try self.softmax(logits);
         defer probs.deinit(self.allocator);
 
@@ -312,10 +325,7 @@ pub const GrammarConstrainedSampler = struct {
     }
 
     /// Context-free grammar constrained sampling
-    pub fn sampleCFGConstrained(self: *Self, logits: Tensor(f32),
-                               constraint: CFGConstraint,
-                               grammar_state: *GrammarState,
-                               tokenizer: anytype) !u32 {
+    pub fn sampleCFGConstrained(self: *Self, logits: Tensor(f32), constraint: CFGConstraint, grammar_state: *GrammarState, tokenizer: anytype) !u32 {
         const probs = try self.softmax(logits);
         defer probs.deinit(self.allocator);
 
@@ -351,9 +361,8 @@ pub const GrammarConstrainedSampler = struct {
         return Tensor(f32){ .data = result_data, .shape = logits.shape };
     }
 
-    fn getValidTokens(self: *Self, probs: Tensor(f32), grammar_state: *GrammarState,
-                     tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+    fn getValidTokens(self: *Self, probs: Tensor(f32), grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -364,16 +373,15 @@ pub const GrammarConstrainedSampler = struct {
 
             // Test if token maintains grammar validity
             if (try self.wouldTokenBeValid(token_text, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
-    fn getJSONValidTokens(self: *Self, probs: Tensor(f32), constraint: JSONConstraint,
-                         grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+    fn getJSONValidTokens(self: *Self, probs: Tensor(f32), constraint: JSONConstraint, grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -381,16 +389,15 @@ pub const GrammarConstrainedSampler = struct {
             defer self.allocator.free(token_text);
 
             if (try self.wouldTokenBeValidJSON(token_text, constraint, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
-    fn getRegexValidTokens(self: *Self, probs: Tensor(f32), constraint: RegexConstraint,
-                          grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+    fn getRegexValidTokens(self: *Self, probs: Tensor(f32), constraint: RegexConstraint, grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -398,16 +405,15 @@ pub const GrammarConstrainedSampler = struct {
             defer self.allocator.free(token_text);
 
             if (try self.wouldTokenBeValidRegex(token_text, constraint, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
-    fn getCFGValidTokens(self: *Self, probs: Tensor(f32), constraint: CFGConstraint,
-                        grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
-        var valid_tokens = std.ArrayList(u32).init(self.allocator);
+    fn getCFGValidTokens(self: *Self, probs: Tensor(f32), constraint: CFGConstraint, grammar_state: *GrammarState, tokenizer: anytype) ![]u32 {
+        var valid_tokens: std.ArrayList(u32) = .empty;
 
         for (0..probs.data.len) |i| {
             const token_id = @as(u32, @intCast(i));
@@ -415,11 +421,11 @@ pub const GrammarConstrainedSampler = struct {
             defer self.allocator.free(token_text);
 
             if (try self.wouldTokenBeValidCFG(token_text, constraint, grammar_state)) {
-                try valid_tokens.append(token_id);
+                try valid_tokens.append(self.allocator, token_id);
             }
         }
 
-        return valid_tokens.toOwnedSlice();
+        return valid_tokens.toOwnedSlice(self.allocator);
     }
 
     fn getTokenText(self: *Self, token_id: u32, tokenizer: anytype) ![]u8 {
@@ -443,25 +449,23 @@ pub const GrammarConstrainedSampler = struct {
         return temp_state.canContinue();
     }
 
-    fn wouldTokenBeValidJSON(self: *Self, token_text: []const u8, constraint: JSONConstraint,
-                           grammar_state: *GrammarState) !bool {
+    fn wouldTokenBeValidJSON(self: *Self, token_text: []const u8, constraint: JSONConstraint, grammar_state: *GrammarState) !bool {
         _ = constraint;
         return try self.wouldTokenBeValid(token_text, grammar_state);
     }
 
-    fn wouldTokenBeValidRegex(self: *Self, token_text: []const u8, constraint: RegexConstraint,
-                             grammar_state: *GrammarState) !bool {
+    fn wouldTokenBeValidRegex(self: *Self, token_text: []const u8, constraint: RegexConstraint, grammar_state: *GrammarState) !bool {
         _ = constraint;
         return try self.wouldTokenBeValid(token_text, grammar_state);
     }
 
-    fn wouldTokenBeValidCFG(self: *Self, token_text: []const u8, constraint: CFGConstraint,
-                           grammar_state: *GrammarState) !bool {
+    fn wouldTokenBeValidCFG(self: *Self, token_text: []const u8, constraint: CFGConstraint, grammar_state: *GrammarState) !bool {
         _ = constraint;
         return try self.wouldTokenBeValid(token_text, grammar_state);
     }
 
     fn sampleMostLikely(self: *Self, probs: Tensor(f32)) u32 {
+        _ = self;
         var max_prob: f32 = 0.0;
         var max_idx: u32 = 0;
 
@@ -525,8 +529,8 @@ pub const StructuredGenerator = struct {
         var grammar_state = GrammarState.init(self.allocator, .JSON);
         defer grammar_state.deinit();
 
-        var result = std.ArrayList(u8).init(self.allocator);
-        defer result.deinit();
+        var result: std.ArrayList(u8) = .empty;
+        defer result.deinit(self.allocator);
 
         for (0..max_tokens) |_| {
             // Get model logits (would need actual model interface)
@@ -534,15 +538,13 @@ pub const StructuredGenerator = struct {
             defer logits.deinit(self.allocator);
 
             // Sample constrained token
-            const token_id = try self.sampler.sampleJSONConstrained(
-                logits, constraint, &grammar_state, model.tokenizer
-            );
+            const token_id = try self.sampler.sampleJSONConstrained(logits, constraint, &grammar_state, model.tokenizer);
 
             // Get token text and append
             const token_text = try self.sampler.getTokenText(token_id, model.tokenizer);
             defer self.allocator.free(token_text);
 
-            try result.appendSlice(token_text);
+            try result.appendSlice(self.allocator, token_text);
             try grammar_state.updateWithToken(token_text);
 
             // Check if we have a complete valid JSON
@@ -551,7 +553,7 @@ pub const StructuredGenerator = struct {
             }
         }
 
-        return result.toOwnedSlice();
+        return result.toOwnedSlice(self.allocator);
     }
 
     /// Generate text matching a regular expression
@@ -565,21 +567,19 @@ pub const StructuredGenerator = struct {
         var grammar_state = GrammarState.init(self.allocator, .RegexPattern);
         defer grammar_state.deinit();
 
-        var result = std.ArrayList(u8).init(self.allocator);
-        defer result.deinit();
+        var result: std.ArrayList(u8) = .empty;
+        defer result.deinit(self.allocator);
 
         for (0..max_tokens) |_| {
             const logits = try model.getLogits();
             defer logits.deinit(self.allocator);
 
-            const token_id = try self.sampler.sampleRegexConstrained(
-                logits, constraint, &grammar_state, model.tokenizer
-            );
+            const token_id = try self.sampler.sampleRegexConstrained(logits, constraint, &grammar_state, model.tokenizer);
 
             const token_text = try self.sampler.getTokenText(token_id, model.tokenizer);
             defer self.allocator.free(token_text);
 
-            try result.appendSlice(token_text);
+            try result.appendSlice(self.allocator, token_text);
             try grammar_state.updateWithToken(token_text);
 
             // Check if pattern is complete (simplified)
@@ -588,7 +588,7 @@ pub const StructuredGenerator = struct {
             }
         }
 
-        return result.toOwnedSlice();
+        return result.toOwnedSlice(self.allocator);
     }
 
     fn isCompleteJSON(self: *Self, text: []const u8) bool {
@@ -605,10 +605,16 @@ pub const StructuredGenerator = struct {
             }
 
             switch (char) {
-                '\\' => if (in_string) escaped = true,
+                '\\' => {
+                    if (in_string) escaped = true;
+                },
                 '"' => in_string = !in_string,
-                '{' => if (!in_string) brace_count += 1,
-                '}' => if (!in_string) brace_count -= 1,
+                '{' => {
+                    if (!in_string) brace_count += 1;
+                },
+                '}' => {
+                    if (!in_string) brace_count -= 1;
+                },
                 else => {},
             }
         }

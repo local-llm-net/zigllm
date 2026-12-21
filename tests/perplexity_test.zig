@@ -1,13 +1,13 @@
 const std = @import("std");
 const testing = std.testing;
 const math = std.math;
-const perplexity = @import("../src/evaluation/perplexity.zig");
+const perplexity = @import("zigllm").evaluation.perplexity;
 const PerplexityConfig = perplexity.PerplexityConfig;
 const PerplexityEvaluator = perplexity.PerplexityEvaluator;
 const EvaluationDataset = perplexity.EvaluationDataset;
 const BenchmarkSuite = perplexity.BenchmarkSuite;
 const PerplexityUtils = perplexity.PerplexityUtils;
-const models = @import("../src/models/llama.zig");
+const models = @import("zigllm").models.llama;
 
 test "Perplexity configuration initialization" {
     const config = PerplexityConfig{
@@ -158,13 +158,13 @@ test "Perplexity mathematics" {
 
     const avg_log_prob = total_log_prob / @as(f64, @floatFromInt(log_probs.len));
     const log_perplexity = -avg_log_prob;
-    const perplexity = math.exp(log_perplexity);
+    const ppl = math.exp(log_perplexity);
 
     try testing.expect(avg_log_prob == -2.0); // (-10.0 / 5)
     try testing.expect(log_perplexity == 2.0);
-    try testing.expect(math.approxEqRel(f64, perplexity, 7.389, 0.001));
+    try testing.expect(math.approxEqRel(f64, ppl, 7.389, 0.001));
 
-    const bits_per_token = log_perplexity / math.ln(2.0);
+    const bits_per_token = log_perplexity / math.ln2;
     try testing.expect(math.approxEqRel(f64, bits_per_token, 2.885, 0.001));
 }
 
@@ -335,14 +335,14 @@ test "Perplexity bounds validation" {
 
 test "Bits per token calculation" {
     const log_perplexity = 2.0; // Perplexity = e^2 ≈ 7.39
-    const bits_per_token = log_perplexity / math.ln(2.0);
+    const bits_per_token = log_perplexity / math.ln2;
 
     // Should be approximately 2.88 bits per token
     try testing.expect(math.approxEqRel(f64, bits_per_token, 2.885, 0.01));
 
     // Relationship check: if perplexity = 2^bits, then bits = log2(perplexity)
-    const perplexity = math.exp(log_perplexity);
-    const expected_bits = math.log2(perplexity);
+    const ppl = math.exp(log_perplexity);
+    const expected_bits = math.log2(ppl);
     try testing.expect(math.approxEqRel(f64, bits_per_token, expected_bits, 0.001));
 }
 

@@ -252,20 +252,21 @@ pub const TextGenerator = struct {
     tokenizer: *SimpleTokenizer,
     /// Memory allocator
     allocator: Allocator,
-    /// Random number generator
-    rng: Random,
+    /// Random number generator state. Stored by value: a `std.Random` taken
+    /// from a stack-local PRNG would dangle once `init` returns.
+    prng: std.Random.DefaultPrng,
     /// Current generation configuration
     config: GenerationConfig,
 
     /// Initialize text generator
     pub fn init(model: *LLaMAModel, tokenizer: *SimpleTokenizer, allocator: Allocator, seed: ?u64) TextGenerator {
-        var prng = std.rand.DefaultPrng.init(seed orelse @as(u64, @intCast(std.time.milliTimestamp())));
+        const prng = std.Random.DefaultPrng.init(seed orelse @as(u64, @intCast(std.time.milliTimestamp())));
 
         return TextGenerator{
             .model = model,
             .tokenizer = tokenizer,
             .allocator = allocator,
-            .rng = prng.random(),
+            .prng = prng,
             .config = GenerationConfig.balanced(),
         };
     }
@@ -277,8 +278,7 @@ pub const TextGenerator = struct {
 
         // Update RNG seed if provided
         if (config.seed) |seed| {
-            var prng = std.rand.DefaultPrng.init(seed);
-            self.rng = prng.random();
+            self.prng = std.Random.DefaultPrng.init(seed);
         }
     }
 
@@ -291,16 +291,16 @@ pub const TextGenerator = struct {
         defer self.allocator.free(prompt_tokens);
 
         // Generate tokens
-        var generated_tokens = ArrayList(TokenId).init(self.allocator);
-        defer generated_tokens.deinit();
+        var generated_tokens: ArrayList(TokenId) = .empty;
+        defer generated_tokens.deinit(self.allocator);
 
-        var log_probs = ArrayList(f32).init(self.allocator);
-        defer log_probs.deinit();
+        var log_probs: ArrayList(f32) = .empty;
+        defer log_probs.deinit(self.allocator);
 
         // Start with prompt tokens (excluding BOS/EOS)
         for (prompt_tokens) |token| {
             if (token != SpecialTokens.BOS and token != SpecialTokens.EOS) {
-                try generated_tokens.append(token);
+                try generated_tokens.append(self.allocator, token);
             }
         }
 
@@ -342,8 +342,8 @@ pub const TextGenerator = struct {
             }
 
             // Add token to sequence
-            try generated_tokens.append(next_token);
-            try log_probs.append(token_log_prob);
+            try generated_tokens.append(self.allocator, next_token);
+            try log_probs.append(self.allocator, token_log_prob);
             total_log_prob += token_log_prob;
             num_generated += 1;
 
@@ -363,9 +363,9 @@ pub const TextGenerator = struct {
         const stats = GenerationStats.calculate(num_generated, generation_time);
 
         return GenerationResult{
-            .tokens = try generated_tokens.toOwnedSlice(),
+            .tokens = try generated_tokens.toOwnedSlice(self.allocator),
             .text = generated_text,
-            .log_probs = try log_probs.toOwnedSlice(),
+            .log_probs = try log_probs.toOwnedSlice(self.allocator),
             .total_log_prob = total_log_prob,
             .num_tokens = num_generated,
             .stop_reason = stop_reason,
@@ -553,7 +553,7 @@ pub const TextGenerator = struct {
 
     /// Sample from probability distribution
     fn sampleFromDistribution(self: *TextGenerator, token_probs: []const TokenProb) TokenProb {
-        const rand_val = self.rng.float(f32);
+        const rand_val = self.prng.random().float(f32);
         var cumulative: f32 = 0.0;
 
         for (token_probs) |token_prob| {
@@ -574,7 +574,7 @@ pub const TextGenerator = struct {
         // Count token frequencies in recent history
         const history_window = @min(tokens.len, 64); // Look at last 64 tokens
         const recent_tokens = if (tokens.len > history_window)
-            tokens[tokens.len - history_window..]
+            tokens[tokens.len - history_window ..]
         else
             tokens;
 

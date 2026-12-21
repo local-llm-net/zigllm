@@ -41,20 +41,20 @@ test "multi-modal token sequence" {
     const image_end_token: u32 = 32002;
     const num_image_patches: u32 = 196;
 
-    var tokens = std.ArrayList(u32).init(allocator);
-    defer tokens.deinit();
+    var tokens: std.ArrayList(u32) = .empty;
+    defer tokens.deinit(allocator);
 
     // Add image markers and tokens
-    try tokens.append(image_start_token);
+    try tokens.append(allocator, image_start_token);
     var i: u32 = 0;
     while (i < num_image_patches) : (i += 1) {
-        try tokens.append(image_token);
+        try tokens.append(allocator, image_token);
     }
-    try tokens.append(image_end_token);
+    try tokens.append(allocator, image_end_token);
 
     // Add text tokens
     const text_tokens = [_]u32{ 1, 2, 3, 4, 5 };
-    try tokens.appendSlice(&text_tokens);
+    try tokens.appendSlice(allocator, &text_tokens);
 
     // Verify sequence
     try testing.expect(tokens.items.len == 1 + num_image_patches + 1 + text_tokens.len);
@@ -101,12 +101,13 @@ test "attention calculations" {
 
 test "configuration validation" {
     // Test standard ViT configurations are valid
-    const vit_base = struct {
+    const ViTBase = struct {
         image_size: u32 = 224,
         patch_size: u32 = 16,
         embed_dim: u32 = 768,
         num_heads: u32 = 12,
     };
+    const vit_base = ViTBase{};
 
     // Validate divisibility
     try testing.expect(vit_base.image_size % vit_base.patch_size == 0);

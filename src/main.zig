@@ -16,12 +16,19 @@ const std = @import("std");
 // Progressive architecture modules
 pub const foundation = struct {
     pub const tensor = @import("foundation/tensor.zig");
+    pub const matrix = @import("foundation/matrix.zig");
+    pub const memory_mapping = @import("foundation/memory_mapping.zig");
+    pub const gguf_format = @import("foundation/gguf_format.zig");
+    pub const blas_integration = @import("foundation/blas_integration.zig");
+    pub const threading = @import("foundation/threading.zig");
 };
 
 // Linear algebra layer with SIMD optimizations and quantization
 pub const linear_algebra = struct {
     pub const matrix_ops = @import("linear_algebra/matrix_ops.zig");
     pub const quantization = @import("linear_algebra/quantization.zig");
+    pub const k_quantization = @import("linear_algebra/k_quantization.zig");
+    pub const iq_quantization = @import("linear_algebra/iq_quantization.zig");
 };
 
 pub const neural_primitives = struct {
@@ -41,6 +48,18 @@ pub const models = struct {
     pub const config = @import("models/config.zig");
     pub const tokenizer = @import("models/tokenizer.zig");
     pub const gguf = @import("models/gguf.zig");
+    pub const decoder = @import("models/decoder.zig");
+    pub const multi_modal = @import("models/multi_modal.zig");
+    pub const chat_templates = @import("models/chat_templates.zig");
+    pub const gpt2 = @import("models/gpt2.zig");
+    pub const mistral = @import("models/mistral.zig");
+    pub const falcon = @import("models/falcon.zig");
+    pub const qwen = @import("models/qwen.zig");
+    pub const phi = @import("models/phi.zig");
+    pub const gptj = @import("models/gptj.zig");
+    pub const gpt_neox = @import("models/gpt_neox.zig");
+    pub const bloom = @import("models/bloom.zig");
+    pub const mixture_of_experts = @import("models/mixture_of_experts.zig");
 };
 
 pub const inference = struct {
@@ -49,6 +68,20 @@ pub const inference = struct {
     pub const streaming = @import("inference/streaming.zig");
     pub const batching = @import("inference/batching.zig");
     pub const profiling = @import("inference/profiling.zig");
+    pub const advanced_sampling = @import("inference/advanced_sampling.zig");
+    pub const grammar_constraints = @import("inference/grammar_constraints.zig");
+};
+
+pub const evaluation = struct {
+    pub const perplexity = @import("evaluation/perplexity.zig");
+};
+
+pub const server = struct {
+    pub const http_server = @import("server/http_server.zig");
+};
+
+pub const tools = struct {
+    pub const model_converter = @import("tools/model_converter.zig");
 };
 
 /// ZigLlama version following semantic versioning
@@ -126,7 +159,7 @@ pub fn main() !void {
 
     const stdout = std.fs.File.stdout().deprecatedWriter();
 
-    try stdout.print("ZigLlama v{} - Educational LLaMA Implementation\n", .{version});
+    try stdout.print("ZigLlama v{f} - Educational LLaMA Implementation\n", .{version});
     try stdout.print("=============================================\n\n", .{});
 
     try stdout.print("🎓 Educational transformer implementation\n", .{});
@@ -138,7 +171,7 @@ pub fn main() !void {
 
     try stdout.print("\n📖 Next Steps:\n", .{});
     try stdout.print("   - Run 'zig build test' for comprehensive tests\n", .{});
-    try stdout.print("   - Run 'zig build run-examples' for learning examples\n", .{});
+    try stdout.print("   - Run 'zig build examples' for learning examples\n", .{});
     try stdout.print("   - Check docs/ for educational materials\n", .{});
 }
 
@@ -149,25 +182,17 @@ test "library structure and version" {
     try testing.expect(version.minor == 1);
 }
 
-// Import all test modules for 'zig build test'
+// Pull every source file into `zig build test` so its inline tests run, and
+// type-check every public and private declaration in the library.
+//
+// Zig only analyzes function bodies that something references, so code that no
+// test calls can silently stop compiling when the standard library changes.
+// `refAllDeclsRecursive` references every declaration, so `zig build test`
+// (and CI) fails as soon as any of it drifts. Generic functions and methods of
+// generic types are still only checked where they are instantiated.
 test {
     std.testing.refAllDecls(@This());
-    _ = @import("foundation/tensor.zig");
-    _ = @import("linear_algebra/matrix_ops.zig");
-    _ = @import("linear_algebra/quantization.zig");
-    _ = @import("neural_primitives/activations.zig");
-    _ = @import("neural_primitives/normalization.zig");
-    _ = @import("neural_primitives/embeddings.zig");
-    _ = @import("transformers/attention.zig");
-    _ = @import("transformers/feed_forward.zig");
-    _ = @import("transformers/transformer_block.zig");
-    _ = @import("models/llama.zig");
-    _ = @import("models/config.zig");
-    _ = @import("models/tokenizer.zig");
-    _ = @import("models/gguf.zig");
-    _ = @import("inference/generation.zig");
-    _ = @import("inference/kv_cache.zig");
-    _ = @import("inference/streaming.zig");
-    _ = @import("inference/batching.zig");
-    _ = @import("inference/profiling.zig");
+    inline for (.{ foundation, linear_algebra, neural_primitives, transformers, models, inference, evaluation, server, tools }) |layer| {
+        std.testing.refAllDeclsRecursive(layer);
+    }
 }

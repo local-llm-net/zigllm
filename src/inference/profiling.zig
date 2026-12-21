@@ -106,16 +106,23 @@ pub const PerformanceStats = struct {
     }
 
     /// Calculate percentiles from duration list
+    fn percentileLower(sorted: []const f64, p: usize) f64 {
+        return sorted[((sorted.len - 1) * p) / 100];
+    }
+
     pub fn calculatePercentiles(self: *PerformanceStats, durations: []f64) void {
         if (durations.len == 0) return;
 
         // Sort durations
         std.mem.sort(f64, durations, {}, std.sort.asc(f64));
 
-        // Calculate percentiles
-        self.median_duration = durations[durations.len / 2];
-        self.p95_duration = durations[@min(durations.len - 1, (durations.len * 95) / 100)];
-        self.p99_duration = durations[@min(durations.len - 1, (durations.len * 99) / 100)];
+        // Calculate percentiles with the "lower" convention: the p-th percentile
+        // is the sorted value at index floor((n - 1) * p / 100). Indexing with
+        // n * p / 100 instead would pick the larger middle value as the median
+        // and the maximum as p95 for small samples.
+        self.median_duration = percentileLower(durations, 50);
+        self.p95_duration = percentileLower(durations, 95);
+        self.p99_duration = percentileLower(durations, 99);
 
         // Calculate standard deviation
         var variance: f64 = 0.0;
@@ -189,15 +196,12 @@ pub const Profiler = struct {
         var measurement_iter = self.measurements.iterator();
         while (measurement_iter.next()) |entry| {
             self.allocator.free(entry.key_ptr.*);
-            entry.value_ptr.deinit();
+            entry.value_ptr.deinit(self.allocator);
         }
         self.measurements.deinit();
 
-        // Free statistics keys
-        var stats_iter = self.statistics.iterator();
-        while (stats_iter.next()) |entry| {
-            self.allocator.free(entry.key_ptr.*);
-        }
+        // Statistics keys share their memory with the measurement keys freed
+        // above (see endMeasurement), so only the map itself is freed here.
         self.statistics.deinit();
 
         // Free active measurement keys
@@ -237,16 +241,17 @@ pub const Profiler = struct {
             // Store completed measurement
             const result = try self.measurements.getOrPut(entry.key);
             if (!result.found_existing) {
-                result.value_ptr.* = ArrayList(MeasurementPoint).init(self.allocator);
+                result.value_ptr.* = .empty;
                 // Key is already owned by active_measurements, don't duplicate
             } else {
                 // Free the key since we're not using it
                 self.allocator.free(entry.key);
             }
 
-            try result.value_ptr.append(measurement);
+            try result.value_ptr.append(self.allocator, measurement);
 
-            // Update statistics
+            // Update statistics. The key is the same owned string as the
+            // measurements key, so it is freed once, with the measurements.
             const stats_result = try self.statistics.getOrPut(result.key_ptr.*);
             if (!stats_result.found_existing) {
                 stats_result.value_ptr.* = PerformanceStats{};
@@ -296,7 +301,7 @@ pub const Profiler = struct {
         // Clear measurements
         var measurement_iter = self.measurements.iterator();
         while (measurement_iter.next()) |entry| {
-            entry.value_ptr.clearAndFree();
+            entry.value_ptr.clearAndFree(self.allocator);
         }
 
         // Reset statistics
@@ -512,9 +517,8 @@ pub const BenchmarkRunner = struct {
             for (test_prompts) |prompt| {
                 try self.profiler.startMeasurement("generation");
 
-                const result = generator.generate(prompt) catch |err| {
+                const result = generator.generate(prompt) catch {
                     try self.profiler.endMeasurement("generation");
-                    _ = err;
                     continue;
                 };
 
@@ -564,7 +568,7 @@ test "measurement point operations" {
 
     var point = MeasurementPoint.init("test_operation");
     point.start_time = 1000000; // 1ms in nanoseconds
-    point.end_time = 3000000;   // 3ms in nanoseconds
+    point.end_time = 3000000; // 3ms in nanoseconds
     point.start_memory = 1000;
     point.end_memory = 1500;
 

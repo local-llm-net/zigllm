@@ -1,5 +1,5 @@
 const std = @import("std");
-const chat_templates = @import("../src/models/chat_templates.zig");
+const chat_templates = @import("zigllm").models.chat_templates;
 const ChatMessage = chat_templates.ChatMessage;
 const TemplateType = chat_templates.TemplateType;
 const ChatTemplateManager = chat_templates.ChatTemplateManager;
@@ -24,11 +24,11 @@ pub fn main() !void {
         .{ .role = "user", .content = "What makes attention so powerful?" },
     };
 
-    std.debug.print("📝 Sample Conversation:\n");
+    std.debug.print("📝 Sample Conversation:\n", .{});
     for (messages, 0..) |message, i| {
         std.debug.print("  {d}. {s}: {s}\n", .{ i + 1, message.role, message.content });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Demonstrate different templates
     const template_types = [_]TemplateType{
@@ -56,12 +56,12 @@ pub fn main() !void {
         if (templated_text.len > 300) {
             std.debug.print("... (truncated, full length: {d} chars)", .{templated_text.len});
         }
-        std.debug.print("\n\n");
+        std.debug.print("\n\n", .{});
     }
 
     // Template auto-detection demo
     std.debug.print("🔍 Template Auto-Detection Demo\n", .{});
-    std.debug.print("================================\n");
+    std.debug.print("================================\n", .{});
 
     const model_names = [_][]const u8{
         "llama-2-7b-chat",
@@ -80,17 +80,17 @@ pub fn main() !void {
         const detected = ChatTemplateManager.detectTemplate(model_name);
         std.debug.print("📱 Model: {s:25} → Template: {s}\n", .{ model_name, detected.toString() });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Template comparison for same input
     std.debug.print("⚖️  Template Comparison\n", .{});
-    std.debug.print("========================\n");
+    std.debug.print("========================\n", .{});
 
     const simple_messages = [_]ChatMessage{
         .{ .role = "user", .content = "Hello, how are you?" },
     };
 
-    std.debug.print("Input: \"Hello, how are you?\"\n\n");
+    std.debug.print("Input: \"Hello, how are you?\"\n\n", .{});
 
     const comparison_templates = [_]TemplateType{ .Llama2, .Llama3, .ChatML, .Mistral };
     for (comparison_templates) |template_type| {
@@ -99,11 +99,11 @@ pub fn main() !void {
 
         std.debug.print("{s:8} → {s}\n", .{ template_type.toString(), result });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Template statistics
     std.debug.print("📊 Template Statistics\n", .{});
-    std.debug.print("======================\n");
+    std.debug.print("======================\n", .{});
 
     const test_conversation = [_]ChatMessage{
         .{ .role = "system", .content = "You are helpful." },
@@ -118,11 +118,11 @@ pub fn main() !void {
         const token_estimate = chat_templates.ChatTemplateUtils.estimateTokenCount(result);
         std.debug.print("{s:8} → {d:4} chars, ~{d:3} tokens\n", .{ template_type.toString(), result.len, token_estimate });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // List all available templates
     std.debug.print("📋 Available Templates\n", .{});
-    std.debug.print("======================\n");
+    std.debug.print("======================\n", .{});
 
     const template_list = try manager.listTemplates(allocator);
     defer allocator.free(template_list);
@@ -130,11 +130,11 @@ pub fn main() !void {
     for (template_list, 0..) |template_type, i| {
         std.debug.print("{d:2}. {s}\n", .{ i + 1, template_type.toString() });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Template features comparison
     std.debug.print("🛠️  Template Features\n", .{});
-    std.debug.print("====================\n");
+    std.debug.print("====================\n", .{});
 
     const feature_templates = [_]TemplateType{ .Llama2, .Llama3, .ChatML, .Mistral };
     for (feature_templates) |template_type| {
@@ -149,11 +149,11 @@ pub fn main() !void {
             });
         }
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Message validation demo
     std.debug.print("✅ Message Validation Demo\n", .{});
-    std.debug.print("===========================\n");
+    std.debug.print("===========================\n", .{});
 
     const valid_msg = ChatMessage{ .role = "user", .content = "Valid message" };
     const invalid_role = ChatMessage{ .role = "invalid_role", .content = "Content" };
@@ -169,7 +169,7 @@ pub fn main() !void {
         const is_valid = chat_templates.ChatTemplateUtils.validateMessage(test_case.msg);
         std.debug.print("{s} → {s}\n", .{ test_case.desc, if (is_valid) "✅ Valid" else "❌ Invalid" });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
     // Conversation validation demo
     const valid_conversation = [_]ChatMessage{
@@ -193,16 +193,16 @@ pub fn main() !void {
         const is_valid = chat_templates.ChatTemplateUtils.validateConversation(test_case.conv);
         std.debug.print("{s} → {s}\n", .{ test_case.desc, if (is_valid) "✅ Valid" else "❌ Invalid" });
     }
-    std.debug.print("\n");
+    std.debug.print("\n", .{});
 
-    std.debug.print("🎉 Chat Template System Demo Complete!\n");
-    std.debug.print("=======================================\n");
-    std.debug.print("✨ The chat template system provides:\n");
-    std.debug.print("   • Support for 11 major chat template formats\n");
-    std.debug.print("   • Automatic template detection from model names\n");
-    std.debug.print("   • Message and conversation validation\n");
-    std.debug.print("   • Token estimation and truncation utilities\n");
-    std.debug.print("   • Production-ready template management\n");
-    std.debug.print("   • Integration with HTTP/REST API server\n\n");
-    std.debug.print("🦙 ZigLlama: Educational Excellence with Production Power! ✨\n");
+    std.debug.print("🎉 Chat Template System Demo Complete!\n", .{});
+    std.debug.print("=======================================\n", .{});
+    std.debug.print("✨ The chat template system provides:\n", .{});
+    std.debug.print("   • Support for 11 major chat template formats\n", .{});
+    std.debug.print("   • Automatic template detection from model names\n", .{});
+    std.debug.print("   • Message and conversation validation\n", .{});
+    std.debug.print("   • Token estimation and truncation utilities\n", .{});
+    std.debug.print("   • Production-ready template management\n", .{});
+    std.debug.print("   • Integration with HTTP/REST API server\n\n", .{});
+    std.debug.print("🦙 ZigLlama: Educational Excellence with Production Power! ✨\n", .{});
 }
