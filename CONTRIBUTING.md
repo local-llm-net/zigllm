@@ -90,6 +90,12 @@ The [roadmap board](https://github.com/orgs/local-llm-net/projects/1) has the re
 - Readable code with comments that explain why, since people will learn from it. Clarity wins over micro-optimisation.
 - No Zig version migration mixed into an unrelated change, and no unrelated reformatting.
 
+## Releasing
+
+1. Move the `## [Unreleased]` entries in [CHANGELOG.md](CHANGELOG.md) under a new `## [X.Y.Z] - YYYY-MM-DD` heading and bump `.version` in `build.zig.zon`.
+2. Tag the release commit `vX.Y.Z` and push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+3. The Release workflow publishes a GitHub Release with that changelog section as its notes. If the section is missing, the workflow fails and no release is made.
+
 ## Everything else
 
 Claiming issues, becoming a member of the Contributors team, mentorship, design discussions and the code of conduct are covered in the [org-wide contributing guide](https://github.com/local-llm-net/.github/blob/main/CONTRIBUTING.md).
